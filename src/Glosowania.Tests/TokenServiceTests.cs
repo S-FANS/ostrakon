@@ -1,48 +1,20 @@
 using Dapper;
-using Glosowania.Data;
 using Glosowania.Services;
-using Microsoft.Data.Sqlite;
-using Microsoft.Extensions.Configuration;
 using Xunit;
 
 namespace Glosowania.Tests;
 
-// TokenService opiera się na dwóch osobnych połączeniach na wywołanie (Db.OpenConnection),
-// więc w przeciwieństwie do InvariantTests potrzebuje bazy na pliku, nie ":memory:"
-// (współdzielone ":memory:" bez utrzymywanego jednego połączenia znika między wywołaniami).
 public sealed class TokenServiceTests : IDisposable
 {
-    private readonly string _dbPath;
-    private readonly string _keysDir;
+    private readonly TestDb _testDb = new();
     private readonly TokenService _tokenService;
 
     public TokenServiceTests()
     {
-        var roboczy = Path.Combine(Path.GetTempPath(), $"glosowania-test-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(roboczy);
-        _dbPath = Path.Combine(roboczy, "test.db");
-        _keysDir = roboczy;
-
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:Glosowania"] = _dbPath
-            })
-            .Build();
-
-        var db = new Db(config);
-        using (var connection = db.OpenConnection())
-            MigrationRunner.Run(connection);
-
-        _tokenService = new TokenService(db, new ServerSecretStore(_keysDir));
+        _tokenService = new TokenService(_testDb.Db, new ServerSecretStore(_testDb.KeysDir));
     }
 
-    public void Dispose()
-    {
-        SqliteConnection.ClearAllPools();
-        if (Directory.Exists(Path.GetDirectoryName(_dbPath)))
-            Directory.Delete(Path.GetDirectoryName(_dbPath)!, recursive: true);
-    }
+    public void Dispose() => _testDb.Dispose();
 
     [Fact]
     public void WygenerowanyTokenDajeSieOdnalezcPoSurowejWartosci()
@@ -131,10 +103,7 @@ public sealed class TokenServiceTests : IDisposable
     public void TokenyRevokedIReserveNieMoganSieLogowac(string status)
     {
         var token = Assert.Single(_tokenService.GenerateTokenPool(1));
-        var db = new Db(new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Glosowania"] = _dbPath })
-            .Build());
-        using (var connection = db.OpenConnection())
+        using (var connection = _testDb.Db.OpenConnection())
             connection.Execute("UPDATE token SET status = @status WHERE id = @id", new { status, id = token.Id });
 
         var znaleziony = _tokenService.FindByRawToken(token.RawToken)!;

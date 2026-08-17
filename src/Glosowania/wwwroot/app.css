@@ -56,13 +56,16 @@ label {
 
 input[type="text"],
 input[type="password"],
-input[type="number"] {
+input[type="number"],
+select,
+textarea {
     width: 100%;
     font-size: 1.1rem;
     padding: 0.75rem;
     border: 2px solid var(--kolor-obramowanie);
     border-radius: 0.4rem;
     margin-bottom: var(--odstep);
+    font-family: inherit;
 }
 
 input:focus,

@@ -1,0 +1,34 @@
+@page
+@model VotingsModel
+@{
+    ViewData["Title"] = "Głosowania (admin)";
+}
+
+<h1>Głosowania</h1>
+<p><a class="przycisk" asp-page="Edit">+ Nowe głosowanie</a></p>
+
+@if (Model.Votings.Count == 0)
+{
+    <p>Brak głosowań.</p>
+}
+
+@foreach (var v in Model.Votings)
+{
+    <div class="wybor">
+        <div><strong>@v.Title</strong> — @v.Type — <em>@v.Status</em></div>
+        @if (v.Status == "draft")
+        {
+            <form method="post" asp-page-handler="Otworz">
+                <input type="hidden" name="id" value="@v.Id" />
+                <button type="submit">Otwórz</button>
+            </form>
+        }
+        else if (v.Status == "open")
+        {
+            <form method="post" asp-page-handler="Zamknij">
+                <input type="hidden" name="id" value="@v.Id" />
+                <button type="submit" class="drugorzedny">Zamknij</button>
+            </form>
+        }
+    </div>
+}

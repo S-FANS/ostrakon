@@ -29,6 +29,8 @@ builder.Services.AddAuthorization();
 builder.Services.AddSingleton(new ServerSecretStore(builder.Environment.ContentRootPath));
 builder.Services.AddSingleton<TokenService>();
 builder.Services.AddSingleton<LoginRateLimiter>();
+builder.Services.AddSingleton<VotingService>();
+builder.Services.AddSingleton<BallotService>();
 
 // Klucze Data Protection MUSZĄ przetrwać restart serwera. Domyślnie ASP.NET Core
 // trzyma je w pamięci/profilu użytkownika i potrafi je zregenerować przy starcie —

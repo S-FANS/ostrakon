@@ -1,0 +1,35 @@
+@page
+@model Glosowania.Pages.Vote.ConfirmModel
+@{
+    ViewData["Title"] = "Potwierdzenie";
+}
+
+@if (Model.Blad is not null)
+{
+    <div class="komunikat blad">@Model.Blad</div>
+    <a class="przycisk drugorzedny" asp-page="/Vote/Index">Wróć</a>
+}
+else
+{
+    <h1>Potwierdź swój wybór</h1>
+    <p>Głosowanie: <strong>@Model.TytulGlosowania</strong></p>
+    @if (Model.WybraneEtykiety.Count == 0)
+    {
+        <p>Wybrałeś: <strong>karta pusta</strong></p>
+    }
+    else
+    {
+        <p>Wybrałeś: <strong>@string.Join(", ", Model.WybraneEtykiety)</strong></p>
+    }
+    <p>Głosu nie da się cofnąć po potwierdzeniu.</p>
+
+    <form method="post" asp-page-handler="Potwierdz">
+        <input type="hidden" name="VotingId" value="@Model.VotingId" />
+        @foreach (var id in Model.Wybor)
+        {
+            <input type="hidden" name="Wybor" value="@id" />
+        }
+        <button type="submit">Potwierdzam</button>
+    </form>
+    <a class="przycisk drugorzedny" asp-page="/Vote/Index" asp-route-votingId="@Model.VotingId">Zmień</a>
+}

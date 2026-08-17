@@ -18,7 +18,13 @@ public static class IdGenerator
 
     public static string NewTokenId() => NewUuidV4();
 
+    public static string NewVotingId() => NewUuidV4();
+
     public static string NewOptionId() => NewLosowyCiag(DlugoscOptionId);
+
+    // Taka sama długość jak option_id to zbieg okoliczności alfabetu, nie wymóg —
+    // confirmation_code nie bierze udziału w obronie przed analizą ruchu (sekcja 10).
+    public static string NewConfirmationCode() => NewLosowyCiag(8);
 
     private static string NewUuidV4()
     {

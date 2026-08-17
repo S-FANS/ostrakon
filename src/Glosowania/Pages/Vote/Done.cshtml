@@ -1,0 +1,12 @@
+@page
+@model Glosowania.Pages.Vote.DoneModel
+@{
+    ViewData["Title"] = "Głos oddany";
+}
+
+<h1>Głos oddany</h1>
+<p>Twój kod potwierdzenia:</p>
+<p class="licznik">@Model.Kod</p>
+<p>Zapisz go — po zamknięciu głosowania będziesz mógł sprawdzić, czy Twój głos znalazł się w puli.</p>
+
+<a class="przycisk" asp-page="/Vote/Index">Wróć do listy głosowań</a>

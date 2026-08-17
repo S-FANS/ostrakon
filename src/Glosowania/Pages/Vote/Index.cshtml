@@ -1,12 +1,51 @@
 @page
 @model Glosowania.Pages.Vote.IndexModel
 @{
-    ViewData["Title"] = "Zalogowano";
+    ViewData["Title"] = "Głosowanie";
 }
 
-<h1>Zalogowano</h1>
-<p>Ekran wyboru głosowania powstanie w Etapie 3.</p>
+@if (Model.WybraneGlosowanie is null)
+{
+    <h1>Głosowania</h1>
 
-<form method="post" asp-page-handler="Wyloguj">
-    <button type="submit" class="drugorzedny">Wyloguj</button>
-</form>
+    @if (Model.OtwarteGlosowania.Count == 0)
+    {
+        <p>Brak aktywnych głosowań w tej chwili. Poczekaj na kolejne.</p>
+    }
+    else
+    {
+        @foreach (var v in Model.OtwarteGlosowania)
+        {
+            <a class="przycisk" asp-page="Index" asp-route-votingId="@v.Id">@v.Title</a>
+        }
+    }
+
+    <form method="post" asp-page-handler="Wyloguj">
+        <button type="submit" class="drugorzedny">Wyloguj</button>
+    </form>
+}
+else
+{
+    <h1>@Model.WybraneGlosowanie.Title</h1>
+    @if (Model.WybraneGlosowanie.Description is not null)
+    {
+        <p>@Model.WybraneGlosowanie.Description</p>
+    }
+
+    <form method="post" asp-page="/Vote/Confirm">
+        <input type="hidden" name="VotingId" value="@Model.WybraneGlosowanie.Id" />
+        @{
+            var wieluWyborow = Model.WybraneGlosowanie.MaxSelections > 1;
+        }
+        @foreach (var opcja in Model.Opcje)
+        {
+            <div class="wybor">
+                <label>
+                    <input type="@(wieluWyborow ? "checkbox" : "radio")" name="Wybor" value="@opcja.Id" />
+                    @opcja.Label
+                </label>
+            </div>
+        }
+        <button type="submit">Dalej</button>
+    </form>
+}

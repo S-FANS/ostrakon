@@ -1,0 +1,57 @@
+@page
+@model EditModel
+@{
+    ViewData["Title"] = "Nowe głosowanie";
+}
+
+<h1>Nowe głosowanie</h1>
+
+@if (Model.Blad is not null)
+{
+    <div class="komunikat blad">@Model.Blad</div>
+}
+
+<form method="post">
+    <label for="Title">Tytuł</label>
+    <input type="text" id="Title" name="Title" value="@Model.Title" />
+
+    <label for="Description">Opis (opcjonalnie)</label>
+    <input type="text" id="Description" name="Description" value="@Model.Description" />
+
+    <label for="Type">Typ</label>
+    <select id="Type" name="Type">
+        <option value="single_choice">Jednokrotny wybór</option>
+        <option value="multi_choice">Wielokrotny wybór</option>
+        <option value="resolution">Uchwała (za / przeciw / wstrzymuję się)</option>
+    </select>
+
+    <label for="MaxSelections">Maksymalna liczba wyborów na karcie</label>
+    <input type="number" id="MaxSelections" name="MaxSelections" min="1" value="@Model.MaxSelections" />
+
+    <label><input type="checkbox" name="AllowEmpty" value="true" /> Dopuszczaj pustą kartę</label>
+
+    <label for="Threshold">Próg</label>
+    <select id="Threshold" name="Threshold">
+        <option value="simple">Zwykła większość</option>
+        <option value="absolute">Bezwzględna większość</option>
+        <option value="two_thirds">Większość 2/3</option>
+        <option value="custom">Własny procent</option>
+    </select>
+
+    <label for="ThresholdPercent">Własny procent (tylko dla progu "własny")</label>
+    <input type="number" id="ThresholdPercent" name="ThresholdPercent" min="1" max="100" step="0.1" value="@Model.ThresholdPercent" />
+
+    <label for="ThresholdBase">Podstawa</label>
+    <select id="ThresholdBase" name="ThresholdBase">
+        <option value="valid_votes">Głosy ważne</option>
+        <option value="all_cast">Wszystkie oddane</option>
+        <option value="eligible">Liczba uprawnionych</option>
+    </select>
+
+    <label><input type="checkbox" name="AbstainCountsInBase" value="true" /> Wstrzymujący liczą się do podstawy</label>
+
+    <label for="OptionLabels">Opcje (jedna na linię, minimum dwie)</label>
+    <textarea id="OptionLabels" name="OptionLabels" rows="6">@Model.OptionLabels</textarea>
+
+    <button type="submit">Utwórz</button>
+</form>
