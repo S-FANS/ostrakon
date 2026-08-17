@@ -86,7 +86,17 @@ builder.Services.AddDataProtection()
 
 builder.Services.AddSingleton<Db>();
 
+// Budżet transferu z sekcji 3 (np. htmx.min.js "14 kB") zakłada kompresję w locie —
+// surowy plik ma ~51 kB. Wbudowane w ASP.NET Core, nie nowy pakiet NuGet. Kompresja przez
+// HTTPS jest znanym wektorem (BREACH) przy AKTYWNYM atakującym wstrzykującym mnóstwo
+// spreparowanych żądań, żeby wnioskować z rozmiaru odpowiedzi — model zagrożenia tego
+// systemu (sekcja 10) to pasywne podsłuchanie WiFi, nie taki aktywny oracle, więc uznajemy
+// to ryzyko za akceptowalne przy tej skali (30 osób, zamknięta sieć).
+builder.Services.AddResponseCompression(options => options.EnableForHttps = true);
+
 var app = builder.Build();
+
+app.UseResponseCompression();
 
 // CELOWO BRAK UseHttpLogging / W3CLogger / Serilog z request-loggingiem (niezmiennik I5).
 // Endpoint oddania głosu nie może zostawiać śladu IP ani User-Agent w żadnym logu —
@@ -98,6 +108,38 @@ if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/Error");
     app.UseHsts();
 }
+
+// Captive portal (Etap 7, sekcja 7 roadmapy): telefony/laptopy zaraz po podłączeniu do
+// WiFi odpytują te konkretne adresy PO ZWYKŁYM HTTP, żeby sprawdzić "czy to sieć z
+// dodatkowym logowaniem". Musi to zadziałać PRZED UseHttpsRedirection — inaczej system
+// dostanie przekierowanie zamiast oczekiwanej odpowiedzi, uzna sieć za captive portal
+// i pokaże "Zaloguj się do sieci" / ograniczy ruch w tle aplikacjom.
+//
+// Wymaga też: router (Cudy/OpenWrt) musi przekierowywać DNS domen captive.apple.com,
+// connectivitycheck.gstatic.com, www.msftconnecttest.com, detectportal.firefox.com
+// na adres tego serwera — to konfiguracja sieci (sekcja 12), nie kod.
+app.Use(async (context, next) =>
+{
+    switch (context.Request.Path.Value)
+    {
+        case "/hotspot-detect.html":        // Apple, starszy format
+        case "/library/test/success.html":  // Apple, nowszy format
+            context.Response.ContentType = "text/html";
+            await context.Response.WriteAsync("<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>");
+            return;
+        case "/generate_204":  // Android / ChromeOS
+        case "/gen_204":
+        case "/redirect":      // Firefox
+            context.Response.StatusCode = StatusCodes.Status204NoContent;
+            return;
+        case "/connecttest.txt": // Windows NCSI
+            await context.Response.WriteAsync("Microsoft Connect Test");
+            return;
+        default:
+            await next(context);
+            return;
+    }
+});
 
 app.UseHttpsRedirection();
 
