@@ -11,7 +11,7 @@ public sealed class TokenServiceTests : IDisposable
 
     public TokenServiceTests()
     {
-        _tokenService = new TokenService(_testDb.Db, new ServerSecretStore(_testDb.KeysDir));
+        _tokenService = new TokenService(_testDb.Db, new ServerSecretStore(_testDb.KeysDir), _testDb.AuditLog);
     }
 
     public void Dispose() => _testDb.Dispose();

@@ -13,7 +13,7 @@ public sealed class BallotServiceTests : IDisposable
 
     public BallotServiceTests()
     {
-        _votingService = new VotingService(_testDb.Db);
+        _votingService = new VotingService(_testDb.Db, _testDb.AuditLog);
         _ballotService = new BallotService(_testDb.Db);
     }
 

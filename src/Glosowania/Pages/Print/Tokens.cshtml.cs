@@ -20,7 +20,7 @@ public class TokensModel(TokenService tokenService) : PageModel
     {
     }
 
-    public IActionResult OnPost(int liczbaTokenow)
+    public IActionResult OnPost(int liczbaTokenow, string typ = "issued")
     {
         if (liczbaTokenow is < 1 or > 500)
         {
@@ -28,7 +28,13 @@ public class TokensModel(TokenService tokenService) : PageModel
             return Page();
         }
 
-        var wygenerowane = tokenService.GenerateTokenPool(liczbaTokenow);
+        if (typ is not ("issued" or "reserve"))
+        {
+            ModelState.AddModelError(string.Empty, "Nieznany typ puli.");
+            return Page();
+        }
+
+        var wygenerowane = tokenService.GenerateTokenPool(liczbaTokenow, typ);
         WygenerowaneKarty = wygenerowane.Select(t => new KartaDoWydruku(t.RawToken, NarysujQr(t.RawToken))).ToList();
         return Page();
     }

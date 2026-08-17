@@ -1,4 +1,5 @@
 using Glosowania.Data;
+using Glosowania.Services;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 
@@ -12,6 +13,7 @@ public sealed class TestDb : IDisposable
 {
     private readonly string _katalog;
     public Db Db { get; }
+    public AuditLog AuditLog { get; }
     public string KeysDir => _katalog;
 
     public TestDb()
@@ -29,6 +31,8 @@ public sealed class TestDb : IDisposable
         Db = new Db(config);
         using var connection = Db.OpenConnection();
         MigrationRunner.Run(connection);
+
+        AuditLog = new AuditLog(Db);
     }
 
     public void Dispose()

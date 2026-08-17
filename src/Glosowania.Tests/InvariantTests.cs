@@ -3,7 +3,9 @@ using System.Text.RegularExpressions;
 using Dapper;
 using Glosowania.Data;
 using Glosowania.Domain;
+using Glosowania.Services;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Configuration;
 using Xunit;
 
 namespace Glosowania.Tests;
@@ -156,8 +158,19 @@ public sealed class InvariantTests : IDisposable
         return Path.GetFullPath(Path.Combine(katalog, "..", "Glosowania", "Services", nazwaPliku));
     }
 
-    [Fact(Skip = "Wymaga AuditLog.EventType — dopisać w Etapie 5 (I10)")]
+    [Fact] // I10
     public void AuditLog_NigdyNieRejestrujeFaktuOddaniaGlosu()
     {
+        var auditLog = new AuditLog(new Db(BudujKonfiguracjeDlaTejBazy()));
+
+        // Lista dozwolonych zdarzeń jest zamknięta (sekcja 6 DDL) — jakakolwiek próba
+        // zalogowania czegoś przypominającego oddanie głosu musi się nie udać.
+        Assert.Throws<ArgumentException>(() => auditLog.Zapisz("vote_cast", new { }));
+        Assert.Throws<ArgumentException>(() => auditLog.Zapisz("ballot_cast", new { }));
     }
+
+    private IConfiguration BudujKonfiguracjeDlaTejBazy() =>
+        new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Glosowania"] = ":memory:" })
+            .Build();
 }

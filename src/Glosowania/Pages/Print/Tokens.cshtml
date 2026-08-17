@@ -30,6 +30,11 @@
     <form method="post" class="generator">
         <label for="liczbaTokenow">Liczba tokenów do wygenerowania</label>
         <input type="number" id="liczbaTokenow" name="liczbaTokenow" min="1" max="500" value="35" />
+        <label for="typ">Typ puli</label>
+        <select id="typ" name="typ">
+            <option value="issued">Zwykłe (do wydania od razu)</option>
+            <option value="reserve">Rezerwowe (na wypadek zgubienia/uszkodzenia)</option>
+        </select>
         <button type="submit">Generuj</button>
     </form>
     @if (!ModelState.IsValid)

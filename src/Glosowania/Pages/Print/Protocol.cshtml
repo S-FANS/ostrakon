@@ -1,0 +1,56 @@
+@page
+@model ProtocolModel
+@{
+    ViewData["Title"] = "Protokół";
+}
+
+<style>
+    .nie-drukuj { margin-bottom: var(--odstep, 1.25rem); }
+    @@media print {
+        .nie-drukuj { display: none; }
+    }
+</style>
+
+<div class="nie-drukuj">
+    <button type="button" onclick="window.print()">Drukuj</button>
+</div>
+
+<h1>Protokół zjazdu</h1>
+
+<h2>Integralność dziennika audytowego</h2>
+@if (Model.Integralnosc.Nienaruszony)
+{
+    <p>Dziennik audytowy NIENARUSZONY — @Model.Integralnosc.LiczbaWpisow wpis(ów), łańcuch hashy spójny.</p>
+}
+else
+{
+    <p class="komunikat blad">
+        Dziennik audytowy NARUSZONY od wpisu #@Model.Integralnosc.PierwszyNaruszonyWpisId (@Model.Integralnosc.Powod).
+    </p>
+}
+
+@foreach (var wynik in Model.Wyniki)
+{
+    <h2>@wynik.Voting.Title</h2>
+    <p>Status: @wynik.Voting.Status —
+       kart oddanych: @wynik.TotalBallotsCast,
+       niepustych: @wynik.NonEmptyBallotsCast,
+       podstawa progu: @wynik.Wynik.Base</p>
+
+    <ul>
+        @foreach (var opcja in wynik.Options)
+        {
+            var wynikOpcji = wynik.Wynik.Options.Single(o => o.OptionId == opcja.Id);
+            <li>@opcja.Label: @wynikOpcji.Votes głosów — @(wynikOpcji.Passed ? "PRZESZŁO" : "nie przeszło")</li>
+        }
+    </ul>
+
+    <p>Kody potwierdzeń (kolejność losowa):
+        @string.Join(", ", Model.KodyPerGlosowanie.GetValueOrDefault(wynik.Voting.Id, []))
+    </p>
+}
+
+@if (Model.Wyniki.Count == 0)
+{
+    <p>Brak zamkniętych głosowań do zaprotokołowania.</p>
+}

@@ -32,16 +32,23 @@ public sealed class TokenService
     private const int Argon2Rownoleglosc = 2;
 
     private readonly Db _db;
+    private readonly AuditLog _auditLog;
     private readonly byte[] _hmacKey;
 
-    public TokenService(Db db, ServerSecretStore secretStore)
+    public TokenService(Db db, ServerSecretStore secretStore, AuditLog auditLog)
     {
         _db = db;
+        _auditLog = auditLog;
         _hmacKey = secretStore.GetOrCreate("token-hmac", 32);
     }
 
-    public List<GeneratedToken> GenerateTokenPool(int liczba)
+    // status: "issued" (zwykła pula, od razu użyteczna) albo "reserve" (kartki zapasowe
+    // na wypadek zgubienia/uszkodzenia — czekają na ręczną aktywację, patrz ActivateReserve).
+    public List<GeneratedToken> GenerateTokenPool(int liczba, string status = "issued")
     {
+        if (status is not ("issued" or "reserve"))
+            throw new ArgumentException("Nowo generowana pula może mieć tylko status 'issued' albo 'reserve'.", nameof(status));
+
         var wygenerowane = new List<GeneratedToken>(liczba);
         using var connection = _db.OpenConnection();
         using var transaction = connection.BeginTransaction();
@@ -51,13 +58,36 @@ public sealed class TokenService
             var raw = NewRawToken();
             var id = IdGenerator.NewTokenId();
             connection.Execute(
-                "INSERT INTO token (id, token_hash, pin_hash, status) VALUES (@id, @hash, NULL, 'issued')",
-                new { id, hash = ComputeHash(raw) }, transaction);
+                "INSERT INTO token (id, token_hash, pin_hash, status) VALUES (@id, @hash, NULL, @status)",
+                new { id, hash = ComputeHash(raw), status }, transaction);
             wygenerowane.Add(new GeneratedToken(id, raw));
         }
 
         transaction.Commit();
         return wygenerowane;
+    }
+
+    public enum ActivateReserveResult { Aktywowano, NieZnaleziono, NieJestRezerwowy }
+
+    // Aktywacja tokenu rezerwowego (CLAUDE.md Etap 5) — operator wpisuje surowy token
+    // z FIZYCZNEJ zapasowej kartki (tak jak przy logowaniu), nie wybiera z listy: baza
+    // i tak nie przechowuje niczego, co pozwoliłoby rozpoznać kartkę inaczej niż po
+    // wpisaniu jej treści.
+    public ActivateReserveResult ActivateReserve(string rawToken)
+    {
+        var token = FindByRawToken(rawToken);
+        if (token is null)
+            return ActivateReserveResult.NieZnaleziono;
+        if (token.Status != "reserve")
+            return ActivateReserveResult.NieJestRezerwowy;
+
+        using var connection = _db.OpenConnection();
+        connection.Execute(
+            "UPDATE token SET status = 'issued' WHERE id = @id AND status = 'reserve'",
+            new { id = token.Id });
+
+        _auditLog.Zapisz("reserve_activated", new { tokenId = token.Id });
+        return ActivateReserveResult.Aktywowano;
     }
 
     public TokenRow? FindByRawToken(string rawToken)

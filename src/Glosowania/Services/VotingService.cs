@@ -6,10 +6,11 @@ namespace Glosowania.Services;
 
 public sealed record VotingSummary(string Id, string Title, string Type, string Status);
 
-// CRUD konfiguracji głosowań (Etap 3) + minimalne otwieranie/zamykanie potrzebne, żeby
-// dało się przetestować pełny przebieg oddawania głosu. Pełny panel z SSE, wynikami
-// i drugą turą powstaje w Etapie 4 — to poniżej jest świadomie węższe.
-public sealed class VotingService(Db db)
+// CRUD konfiguracji głosowań + otwieranie/zamykanie/publikowanie. Zdarzenia
+// administracyjne (utworzenie, otwarcie, zamknięcie, publikacja) trafiają do AuditLog —
+// nigdy treść ani fakt oddania konkretnego głosu (I10), tylko fakty na poziomie
+// całego głosowania.
+public sealed class VotingService(Db db, AuditLog auditLog)
 {
     public string CreateDraft(
         string title, string? description, VotingType type, int maxSelections, bool allowEmpty,
@@ -57,6 +58,7 @@ public sealed class VotingService(Db db)
         }
 
         transaction.Commit();
+        auditLog.Zapisz("voting_created", new { votingId, title });
         return votingId;
     }
 
@@ -100,16 +102,22 @@ public sealed class VotingService(Db db)
         using var connection = db.OpenConnection();
         var eligibleCount = connection.QuerySingle<int>(
             "SELECT COUNT(*) FROM token WHERE status IN ('issued', 'active')");
-        connection.Execute(
+        var wiersze = connection.Execute(
             "UPDATE voting SET status = 'open', eligible_count = @eligibleCount WHERE id = @votingId AND status = 'draft'",
             new { eligibleCount, votingId });
+
+        if (wiersze > 0)
+            auditLog.Zapisz("opened", new { votingId, eligibleCount });
     }
 
     public void Close(string votingId)
     {
         using var connection = db.OpenConnection();
-        connection.Execute(
+        var wiersze = connection.Execute(
             "UPDATE voting SET status = 'closed' WHERE id = @votingId AND status = 'open'", new { votingId });
+
+        if (wiersze > 0)
+            auditLog.Zapisz("closed", new { votingId });
     }
 
     // 'closed' -> 'published' to osobny, celowy krok administratora (nie automatyczny
@@ -118,8 +126,11 @@ public sealed class VotingService(Db db)
     public void Publish(string votingId)
     {
         using var connection = db.OpenConnection();
-        connection.Execute(
+        var wiersze = connection.Execute(
             "UPDATE voting SET status = 'published' WHERE id = @votingId AND status = 'closed'", new { votingId });
+
+        if (wiersze > 0)
+            auditLog.Zapisz("published", new { votingId });
     }
 
     // Nowy, niezależny draft z tą samą konfiguracją i opcjami — dla głosowań, w których

@@ -1,0 +1,19 @@
+@page
+@model TokensModel
+@{
+    ViewData["Title"] = "Aktywacja tokenu rezerwowego";
+}
+
+<h1>Aktywacja tokenu rezerwowego</h1>
+<p>Wpisz token z zapasowej kartki wydawanej osobie, która zgubiła lub uszkodziła swoją.</p>
+
+@if (Model.Komunikat is not null)
+{
+    <div class="komunikat @(Model.Sukces ? "uwaga" : "blad")">@Model.Komunikat</div>
+}
+
+<form method="post">
+    <label for="RawToken">Token</label>
+    <input type="text" id="RawToken" name="RawToken" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX" autofocus />
+    <button type="submit">Aktywuj</button>
+</form>
