@@ -1,8 +1,49 @@
 @page
 @model IndexModel
 @{
-    ViewData["Title"] = "Głosowania";
+    ViewData["Title"] = "Logowanie";
 }
 
-<h1>System głosowań</h1>
-<p>Ekran logowania tokenem powstanie w Etapie 2.</p>
+@if (Model.Blad is not null)
+{
+    <div class="komunikat blad">@Model.Blad</div>
+}
+
+@switch (Model.Krok)
+{
+    case KrokLogowania.WprowadzToken:
+        <h1>Zaloguj się tokenem</h1>
+        <form method="post" asp-page-handler="Szukaj">
+            <label for="Token">Token z kartki</label>
+            <input type="text" id="Token" name="Token" value="@Model.Token"
+                   autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX" autofocus />
+            <button type="submit">Dalej</button>
+        </form>
+        break;
+
+    case KrokLogowania.UstawPin:
+        <h1>Ustaw swój PIN</h1>
+        <p>To pierwsze użycie tego tokenu. Wybierz 4-cyfrowy PIN — będziesz go używać przy kolejnych głosowaniach dzisiaj.</p>
+        <form method="post" asp-page-handler="UstawPin">
+            <input type="hidden" name="Token" value="@Model.Token" />
+            <label for="Pin">Nowy PIN (4 cyfry)</label>
+            <input type="password" inputmode="numeric" pattern="\d{4}" maxlength="4"
+                   id="Pin" name="Pin" autocomplete="off" autofocus />
+            <label for="PinPotwierdzenie">Powtórz PIN</label>
+            <input type="password" inputmode="numeric" pattern="\d{4}" maxlength="4"
+                   id="PinPotwierdzenie" name="PinPotwierdzenie" autocomplete="off" />
+            <button type="submit">Ustaw PIN i zaloguj</button>
+        </form>
+        break;
+
+    case KrokLogowania.PodajPin:
+        <h1>Podaj swój PIN</h1>
+        <form method="post" asp-page-handler="Zaloguj">
+            <input type="hidden" name="Token" value="@Model.Token" />
+            <label for="Pin">PIN</label>
+            <input type="password" inputmode="numeric" pattern="\d{4}" maxlength="4"
+                   id="Pin" name="Pin" autocomplete="off" autofocus />
+            <button type="submit">Zaloguj</button>
+        </form>
+        break;
+}

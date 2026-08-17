@@ -1,9 +1,34 @@
 using Glosowania.Data;
+using Glosowania.Services;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddRazorPages();
+
+// Cookie auth, claim = token_id (CLAUDE.md sekcja 4). Brak ról ani innych claimów —
+// sama obecność ważnego ciasteczka mówi tylko "ten token się zalogował", nic więcej.
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(options =>
+    {
+        options.LoginPath = "/Index";
+        options.Cookie.Name = "Glosowania.Auth";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Strict;
+        // W dev (HTTP na localhost) SameAsRequest, żeby dało się testować bez certyfikatu.
+        // Docelowo serwer działa wyłącznie po TLS (sekcja 10), więc na sali to zawsze Always.
+        options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+            ? CookieSecurePolicy.SameAsRequest
+            : CookieSecurePolicy.Always;
+        options.ExpireTimeSpan = TimeSpan.FromHours(12);
+        options.SlidingExpiration = true;
+    });
+builder.Services.AddAuthorization();
+
+builder.Services.AddSingleton(new ServerSecretStore(builder.Environment.ContentRootPath));
+builder.Services.AddSingleton<TokenService>();
+builder.Services.AddSingleton<LoginRateLimiter>();
 
 // Klucze Data Protection MUSZĄ przetrwać restart serwera. Domyślnie ASP.NET Core
 // trzyma je w pamięci/profilu użytkownika i potrafi je zregenerować przy starcie —
@@ -33,6 +58,7 @@ app.UseHttpsRedirection();
 
 app.UseRouting();
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapStaticAssets();

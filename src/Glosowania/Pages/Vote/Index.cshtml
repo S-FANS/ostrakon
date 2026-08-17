@@ -1,0 +1,12 @@
+@page
+@model Glosowania.Pages.Vote.IndexModel
+@{
+    ViewData["Title"] = "Zalogowano";
+}
+
+<h1>Zalogowano</h1>
+<p>Ekran wyboru głosowania powstanie w Etapie 3.</p>
+
+<form method="post" asp-page-handler="Wyloguj">
+    <button type="submit" class="drugorzedny">Wyloguj</button>
+</form>

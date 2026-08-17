@@ -1,0 +1,56 @@
+@page
+@model TokensModel
+@{
+    ViewData["Title"] = "Wydruk kartek";
+}
+
+<style>
+    .generator { max-width: 30rem; }
+    .karty { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.5rem; }
+    .karta {
+        border: 1px dashed #999;
+        border-radius: 0.4rem;
+        padding: 0.75rem;
+        text-align: center;
+        break-inside: avoid;
+    }
+    .karta .token { font-size: 1.3rem; font-weight: 700; letter-spacing: 0.05em; margin-top: 0.5rem; }
+    .karta svg { width: 6rem; height: 6rem; }
+    .nie-drukuj { margin-bottom: var(--odstep, 1.25rem); }
+    @@media print {
+        .nie-drukuj { display: none; }
+        .karty { grid-template-columns: repeat(3, 1fr); }
+    }
+</style>
+
+<div class="nie-drukuj">
+    <h1>Wydruk kartek z tokenami</h1>
+    <p>Generuje nową pulę tokenów do głosowania. Surowa wartość każdego tokenu pojawia się
+       tylko raz, na tej stronie — po opuszczeniu jej nie da się jej odzyskać.</p>
+    <form method="post" class="generator">
+        <label for="liczbaTokenow">Liczba tokenów do wygenerowania</label>
+        <input type="number" id="liczbaTokenow" name="liczbaTokenow" min="1" max="500" value="35" />
+        <button type="submit">Generuj</button>
+    </form>
+    @if (!ModelState.IsValid)
+    {
+        <div class="komunikat blad" asp-validation-summary="All"></div>
+    }
+    @if (Model.WygenerowaneKarty.Count > 0)
+    {
+        <button type="button" onclick="window.print()">Drukuj</button>
+    }
+</div>
+
+@if (Model.WygenerowaneKarty.Count > 0)
+{
+    <div class="karty">
+        @foreach (var karta in Model.WygenerowaneKarty)
+        {
+            <div class="karta">
+                @Html.Raw(karta.QrSvg)
+                <div class="token">@karta.RawToken</div>
+            </div>
+        }
+    </div>
+}
