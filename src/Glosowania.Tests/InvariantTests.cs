@@ -130,10 +130,9 @@ public sealed class InvariantTests : IDisposable
         Assert.All(wygenerowane, id => Assert.Equal(IdGenerator.DlugoscOptionId, id.Length));
     }
 
-    [Fact(Skip = "Wymaga BallotService.CastVote — dopisać w Etapie 3, dopełnianie w Etapie 6 (I8)")]
-    public void OdpowiedziPoGlosowaniuMajaTeSamaDlugosc()
-    {
-    }
+    // I8 — test integracyjny przez HTTP (WebApplicationFactory), nie tu: patrz
+    // VoteResponseLengthTests.OdpowiedziPoGlosowaniuNaRozneOpcjeMajaTeSamaDlugosc.
+    // InvariantTests czyta tylko schemat/kod źródłowy, nie stawia serwera.
 
     // I7 — test strukturalny (czyta źródło ResultsService.cs), nie statystyczny: sprawdzanie
     // "prawdziwej losowości" przez wielokrotne uruchomienia zapytania byłoby niemiarodajne

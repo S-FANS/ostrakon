@@ -23,13 +23,43 @@ else
     }
     <p>Głosu nie da się cofnąć po potwierdzeniu.</p>
 
-    <form method="post" asp-page-handler="Potwierdz">
+    <form method="post" asp-page-handler="Potwierdz" id="formPotwierdzenia">
         <input type="hidden" name="VotingId" value="@Model.VotingId" />
         @foreach (var id in Model.Wybor)
         {
             <input type="hidden" name="Wybor" value="@id" />
         }
+        <input type="hidden" name="padding" id="padding" />
         <button type="submit">Potwierdzam</button>
     </form>
     <a class="przycisk drugorzedny" asp-page="/Vote/Index" asp-route-votingId="@Model.VotingId">Zmień</a>
+
+    <script>
+        // Obrona przed analizą ruchu (CLAUDE.md sekcja 10): to żądanie niesie treść głosu,
+        // więc (a) dopełniamy je do stałej długości (~2 kB), żeby rozmiar pakietu nie zdradzał
+        // wyboru, i (b) opóźniamy wysyłkę losowo o 0–3 s, żeby moment kliknięcia nie zdradzał
+        // momentu wysyłki. Serwer pole "padding" po prostu ignoruje.
+        (function () {
+            var DOCELOWY_ROZMIAR_BAJTOW = 2048;
+            var formularz = document.getElementById("formPotwierdzenia");
+            var dopelniono = false;
+
+            formularz.addEventListener("submit", function (zdarzenie) {
+                if (dopelniono) {
+                    return;
+                }
+                zdarzenie.preventDefault();
+
+                window.setTimeout(function () {
+                    var poleDopelnienia = document.getElementById("padding");
+                    poleDopelnienia.value = "";
+                    var rozmiarBazowy = new URLSearchParams(new FormData(formularz)).toString().length;
+                    var brakujace = Math.max(0, DOCELOWY_ROZMIAR_BAJTOW - rozmiarBazowy);
+                    poleDopelnienia.value = "A".repeat(brakujace);
+                    dopelniono = true;
+                    formularz.submit();
+                }, Math.random() * 3000);
+            });
+        })();
+    </script>
 }

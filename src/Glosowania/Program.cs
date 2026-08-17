@@ -1,3 +1,4 @@
+using System.Security.Authentication;
 using Dapper;
 using Glosowania.Data;
 using Glosowania.Services;
@@ -5,6 +6,14 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// TLS 1.3 wymuszony (sekcja 10) — dotyczy KAŻDEGO endpointu HTTPS, jaki powstanie.
+// Realny certyfikat (PFX) i nasłuch na 443 to dopiero Etap 7 wdrożenia; to ustawienie
+// samo w sobie nie wymaga certyfikatu i nie wpływa na dev (HTTP na localhost).
+builder.WebHost.ConfigureKestrel(kestrel =>
+{
+    kestrel.ConfigureHttpsDefaults(https => https.SslProtocols = SslProtocols.Tls13);
+});
 
 builder.Services.AddRazorPages(options =>
 {
