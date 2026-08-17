@@ -1,0 +1,32 @@
+@page
+@model LoginModel
+@{
+    ViewData["Title"] = "Logowanie administratora";
+}
+
+@if (Model.Blad is not null)
+{
+    <div class="komunikat blad">@Model.Blad</div>
+}
+
+@if (Model.TrzebaUstawicHaslo)
+{
+    <h1>Ustaw hasło administratora</h1>
+    <p>Hasło jeszcze nie zostało ustawione na tym serwerze. To jednorazowa czynność.</p>
+    <form method="post" asp-page-handler="Ustaw">
+        <label for="Haslo">Nowe hasło (min. 8 znaków)</label>
+        <input type="password" id="Haslo" name="Haslo" autocomplete="new-password" autofocus />
+        <label for="HasloPotwierdzenie">Powtórz hasło</label>
+        <input type="password" id="HasloPotwierdzenie" name="HasloPotwierdzenie" autocomplete="new-password" />
+        <button type="submit">Ustaw hasło</button>
+    </form>
+}
+else
+{
+    <h1>Logowanie administratora</h1>
+    <form method="post" asp-page-handler="Zaloguj">
+        <label for="Haslo">Hasło</label>
+        <input type="password" id="Haslo" name="Haslo" autocomplete="current-password" autofocus />
+        <button type="submit">Zaloguj</button>
+    </form>
+}

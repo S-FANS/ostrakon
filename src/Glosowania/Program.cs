@@ -1,3 +1,4 @@
+using Dapper;
 using Glosowania.Data;
 using Glosowania.Services;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -5,12 +6,23 @@ using Microsoft.AspNetCore.DataProtection;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddRazorPages();
+builder.Services.AddRazorPages(options =>
+{
+    // Cały folder /Admin (i /Print/Tokens, które generuje surowe tokeny) wymaga
+    // zalogowania administratora. Login sam musi być wyjątkiem, inaczej nie dałoby
+    // się na niego wejść.
+    options.Conventions.AuthorizeFolder("/Admin", "Admin");
+    options.Conventions.AllowAnonymousToPage("/Admin/Login");
+    options.Conventions.AuthorizePage("/Print/Tokens", "Admin");
+});
 
 // Cookie auth, claim = token_id (CLAUDE.md sekcja 4). Brak ról ani innych claimów —
 // sama obecność ważnego ciasteczka mówi tylko "ten token się zalogował", nic więcej.
+// Osobny schemat "Admin" dla panelu — jedno wspólne hasło operatora, niezależne od
+// logowania tokenem (AdminAuthService), żeby żaden token wyborcy nie dawał dostępu
+// administracyjnego i odwrotnie.
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
-    .AddCookie(options =>
+    .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme, options =>
     {
         options.LoginPath = "/Index";
         options.Cookie.Name = "Glosowania.Auth";
@@ -23,14 +35,33 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
             : CookieSecurePolicy.Always;
         options.ExpireTimeSpan = TimeSpan.FromHours(12);
         options.SlidingExpiration = true;
+    })
+    .AddCookie(AdminAuthService.SchemeName, options =>
+    {
+        options.LoginPath = "/Admin/Login";
+        options.Cookie.Name = "Glosowania.Admin";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Strict;
+        options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+            ? CookieSecurePolicy.SameAsRequest
+            : CookieSecurePolicy.Always;
+        options.ExpireTimeSpan = TimeSpan.FromHours(12);
+        options.SlidingExpiration = true;
     });
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("Admin", policy => policy
+        .AddAuthenticationSchemes(AdminAuthService.SchemeName)
+        .RequireAuthenticatedUser());
+});
 
 builder.Services.AddSingleton(new ServerSecretStore(builder.Environment.ContentRootPath));
+builder.Services.AddSingleton(new AdminAuthService(builder.Environment.ContentRootPath));
 builder.Services.AddSingleton<TokenService>();
 builder.Services.AddSingleton<LoginRateLimiter>();
 builder.Services.AddSingleton<VotingService>();
 builder.Services.AddSingleton<BallotService>();
+builder.Services.AddSingleton<ResultsService>();
 
 // Klucze Data Protection MUSZĄ przetrwać restart serwera. Domyślnie ASP.NET Core
 // trzyma je w pamięci/profilu użytkownika i potrafi je zregenerować przy starcie —
@@ -66,6 +97,38 @@ app.UseAuthorization();
 app.MapStaticAssets();
 app.MapRazorPages()
    .WithStaticAssets();
+
+// Licznik frekwencji na żywo (SSE, sekcja 4/9) — jednokierunkowy strumień, więc SSE
+// wystarcza, SignalR byłby przerostem formy. Publiczny (bez [Authorize]): to jedyna
+// informacja, którą wolno pokazywać W TRAKCIE głosowania (I6 — sam COUNT(*), nigdy
+// wyniki) i tak widzi ją każdy w sali na rzutniku.
+app.MapGet("/sse/frekwencja/{votingId}", async (string votingId, HttpContext context, Db db, CancellationToken anulowano) =>
+{
+    context.Response.Headers.ContentType = "text/event-stream";
+    context.Response.Headers.CacheControl = "no-cache";
+
+    while (!anulowano.IsCancellationRequested)
+    {
+        int liczba;
+        using (var connection = db.OpenConnection())
+        {
+            liczba = connection.QuerySingle<int>(
+                "SELECT COUNT(*) FROM token_usage WHERE voting_id = @votingId", new { votingId });
+        }
+
+        await context.Response.WriteAsync($"data: {liczba}\n\n", anulowano);
+        await context.Response.Body.FlushAsync(anulowano);
+
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(1), anulowano);
+        }
+        catch (OperationCanceledException)
+        {
+            break;
+        }
+    }
+});
 
 // Migracje uruchamiamy raz przy starcie, na osobnym połączeniu, przed przyjęciem
 // pierwszego żądania — offline'owy serwer na sali nie może czekać na leniwą inicjalizację.

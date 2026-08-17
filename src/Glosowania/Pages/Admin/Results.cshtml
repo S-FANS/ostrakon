@@ -1,0 +1,54 @@
+@page "{votingId}"
+@model ResultsModel
+@{
+    ViewData["Title"] = "Wyniki";
+}
+
+@if (Model.Wyniki is null)
+{
+    <h1>Wyniki niedostępne</h1>
+    <p>Głosowanie musi być zamknięte (closed) lub opublikowane (published), żeby zobaczyć wyniki.</p>
+    <a class="przycisk drugorzedny" asp-page="Votings">Wróć do listy</a>
+}
+else
+{
+    <h1>@Model.Wyniki.Voting.Title</h1>
+    <p>Status: <em>@Model.Wyniki.Voting.Status</em> —
+       kart oddanych: @Model.Wyniki.TotalBallotsCast,
+       niepustych: @Model.Wyniki.NonEmptyBallotsCast,
+       podstawa progu: @Model.Wyniki.Wynik.Base,
+       wymagany ułamek: @Model.Wyniki.Wynik.RequiredFraction.ToString("P1")</p>
+
+    @foreach (var opcja in Model.Wyniki.Options)
+    {
+        var wynik = Model.Wyniki.Wynik.Options.Single(o => o.OptionId == opcja.Id);
+        <div class="wybor">
+            <strong>@opcja.Label</strong>: @wynik.Votes głosów —
+            @(wynik.Passed ? "PRZESZŁO" : "nie przeszło")
+        </div>
+    }
+
+    <p><a asp-page="/Projector/Results" asp-route-votingId="@Model.VotingId">Widok na rzutnik →</a></p>
+
+    @if (Model.Wyniki.Voting.Status == "closed")
+    {
+        <form method="post" asp-page-handler="Publikuj">
+            <input type="hidden" name="votingId" value="@Model.VotingId" />
+            <button type="submit">Publikuj</button>
+        </form>
+    }
+
+    <form method="post" asp-page-handler="DrugaTura">
+        <input type="hidden" name="votingId" value="@Model.VotingId" />
+        <button type="submit" class="drugorzedny">Utwórz drugą turę</button>
+    </form>
+
+    <h2>Kody potwierdzeń</h2>
+    <p>Kolejność jest celowo losowa i nie odzwierciedla kolejności oddawania głosów.</p>
+    <ul>
+        @foreach (var kod in Model.KodyPotwierdzen ?? [])
+        {
+            <li>@kod</li>
+        }
+    </ul>
+}

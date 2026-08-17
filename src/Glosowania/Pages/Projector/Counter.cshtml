@@ -1,0 +1,22 @@
+@page "{votingId?}"
+@model Glosowania.Pages.Projector.CounterModel
+@{
+    ViewData["Title"] = "Licznik";
+}
+
+@if (Model.VotingId is null || Model.Tytul is null)
+{
+    <p>Brak wskazanego głosowania. Otwórz ten widok z linkiem zawierającym identyfikator głosowania (panel admina).</p>
+}
+else
+{
+    <h1>@Model.Tytul</h1>
+    <p class="licznik-ogromny"><span id="licznik">0</span>/@Model.Uprawnieni</p>
+
+    <script>
+        var zrodlo = new EventSource("/sse/frekwencja/@Model.VotingId");
+        zrodlo.onmessage = function (zdarzenie) {
+            document.getElementById("licznik").textContent = zdarzenie.data;
+        };
+    </script>
+}

@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] – Głosowania</title>
+    <link rel="stylesheet" href="~/app.css" asp-append-version="true" />
+</head>
+<body class="rzutnik">
+    @* Bez nagłówka/menu (sekcja 9) — czcionka rzędu 200px, czytelna z ostatniego rzędu przy zapalonym świetle. *@
+    @RenderBody()
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

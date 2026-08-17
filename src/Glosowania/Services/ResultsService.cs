@@ -1,0 +1,76 @@
+using Dapper;
+using Glosowania.Data;
+using Glosowania.Domain;
+
+namespace Glosowania.Services;
+
+public sealed record VotingResults(
+    Voting Voting, List<Option> Options, VoteCounterResult Wynik, int TotalBallotsCast, int NonEmptyBallotsCast);
+
+// Wyniki są dostępne dopiero po zamknięciu głosowania (I6) — ta usługa sama tego pilnuje
+// (nie tylko strony, które ją wywołują), więc nie da się przypadkiem policzyć i pokazać
+// wyników głosowania, które jeszcze trwa.
+public sealed class ResultsService(Db db, VotingService votingService)
+{
+    public VotingResults? Policz(string votingId)
+    {
+        var dane = votingService.Get(votingId);
+        if (dane is null)
+            return null;
+
+        var (voting, options) = dane.Value;
+        if (voting.Status is not ("closed" or "published"))
+            return null;
+
+        using var connection = db.OpenConnection();
+
+        // ORDER BY RANDOM(), NIGDY sortowanie po kluczu głównym (I7) — nawet tu, gdzie
+        // wynik jest samą sumą i matematycznie kolejność odczytu nic nie zmienia.
+        // To świadomy niezmiennik (CLAUDE.md sekcja 1), nie zapomniana optymalizacja.
+        var idKart = connection.Query<string>(
+            "SELECT id FROM ballot WHERE voting_id = @votingId ORDER BY RANDOM()", new { votingId }).ToList();
+
+        var glosyPerOpcja = connection.Query<GlosNaOpcje>(
+            """
+            SELECT bc.option_id AS OptionId, COUNT(*) AS Ile
+            FROM (SELECT id FROM ballot WHERE voting_id = @votingId ORDER BY RANDOM()) b
+            JOIN ballot_choice bc ON bc.ballot_id = b.id
+            GROUP BY bc.option_id
+            """, new { votingId })
+            .ToDictionary(g => g.OptionId, g => (int)g.Ile);
+
+        var niepusteKarty = connection.Query<string>(
+            """
+            SELECT DISTINCT bc.ballot_id
+            FROM ballot_choice bc
+            JOIN ballot b ON b.id = bc.ballot_id
+            WHERE b.voting_id = @votingId
+            ORDER BY RANDOM()
+            """, new { votingId }).ToHashSet();
+
+        var wejscie = new VoteCounterInput(
+            voting.Threshold, voting.ThresholdPercent, voting.ThresholdBase, voting.AbstainCountsInBase,
+            voting.EligibleCount ?? 0, idKart.Count, niepusteKarty.Count,
+            options.Select(o => new OptionVotes(o.Id, glosyPerOpcja.GetValueOrDefault(o.Id, 0))).ToList());
+
+        var wynik = VoteCounter.Policz(wejscie);
+
+        return new VotingResults(voting, options, wynik, idKart.Count, niepusteKarty.Count);
+    }
+
+    public List<string>? KodyPotwierdzen(string votingId)
+    {
+        var dane = votingService.Get(votingId);
+        if (dane is null || dane.Value.Voting.Status is not ("closed" or "published"))
+            return null;
+
+        using var connection = db.OpenConnection();
+        // ORDER BY RANDOM() (I7) — to lista widoczna dla ludzi, więc kolejność wyświetlania
+        // NIE MOŻE zdradzać kolejności oddawania głosów.
+        return connection.Query<string>(
+            "SELECT code FROM confirmation_code WHERE voting_id = @votingId ORDER BY RANDOM()",
+            new { votingId }).ToList();
+    }
+
+    private sealed record GlosNaOpcje(string OptionId, long Ile);
+}

@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace Glosowania.Pages.Admin;
 
-// UWAGA: brak logowania administratora — jak Pages/Print/Tokens, to dopiero Etap 4.
+// Zabezpieczone konwencją AuthorizeFolder("/Admin", "Admin") w Program.cs.
 public class EditModel(VotingService votingService) : PageModel
 {
     [BindProperty]

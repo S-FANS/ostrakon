@@ -169,6 +169,33 @@ a.przycisk.drugorzedny {
     margin-top: 2rem;
 }
 
+/* Widok na rzutnik (sekcja 9): osobny layout, czcionka rzędu 200px, czytelny
+   z ostatniego rzędu przy zapalonym świetle. */
+body.rzutnik {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    text-align: center;
+}
+
+body.rzutnik h1 {
+    font-size: 3rem;
+}
+
+.licznik-ogromny {
+    font-size: 10rem;
+    font-weight: 700;
+    line-height: 1;
+    margin: 0;
+}
+
+.licznik-wynik {
+    font-size: 3rem;
+    margin: 0.5rem 0;
+}
+
 @media print {
     body {
         padding: 0;

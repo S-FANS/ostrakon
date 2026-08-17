@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using Dapper;
 using Glosowania.Data;
 using Glosowania.Domain;
@@ -131,9 +133,27 @@ public sealed class InvariantTests : IDisposable
     {
     }
 
-    [Fact(Skip = "Wymaga zapytania liczącego karty w VoteCounter/BallotService — dopisać w Etapie 3/4 (I7)")]
+    // I7 — test strukturalny (czyta źródło ResultsService.cs), nie statystyczny: sprawdzanie
+    // "prawdziwej losowości" przez wielokrotne uruchomienia zapytania byłoby niemiarodajne
+    // i płynące (flaky). Ta metoda pilnuje, żeby nikt nie "poprawił" zapytań czytających
+    // karty na ORDER BY id — patrz uzasadnienie w CLAUDE.md sekcja 1.
+    [Fact]
     public void OdczytKartDoZliczeniaUzywaOrderByRandom()
     {
+        var kod = File.ReadAllText(ZnajdzPlikZrodlowy("ResultsService.cs"));
+
+        var wystapieniaOrderByRandom = Regex.Matches(kod, @"ORDER BY RANDOM\(\)", RegexOptions.IgnoreCase).Count;
+        Assert.True(wystapieniaOrderByRandom >= 3,
+            $"Oczekiwano co najmniej 3 zapytań z ORDER BY RANDOM() (karty, głosy per opcja, kody potwierdzeń), znaleziono {wystapieniaOrderByRandom}.");
+
+        Assert.False(Regex.IsMatch(kod, @"ORDER BY\s+(b\.|ballot\.)?id\b", RegexOptions.IgnoreCase),
+            "Znaleziono ORDER BY po kluczu przy odczycie kart — to narusza I7.");
+    }
+
+    private static string ZnajdzPlikZrodlowy(string nazwaPliku, [CallerFilePath] string tenPlik = "")
+    {
+        var katalog = Path.GetDirectoryName(tenPlik)!;
+        return Path.GetFullPath(Path.Combine(katalog, "..", "Glosowania", "Services", nazwaPliku));
     }
 
     [Fact(Skip = "Wymaga AuditLog.EventType — dopisać w Etapie 5 (I10)")]

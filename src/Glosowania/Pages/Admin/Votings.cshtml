@@ -25,10 +25,15 @@
         }
         else if (v.Status == "open")
         {
+            <p><a asp-page="/Projector/Counter" asp-route-votingId="@v.Id">Widok na rzutnik (licznik) →</a></p>
             <form method="post" asp-page-handler="Zamknij">
                 <input type="hidden" name="id" value="@v.Id" />
                 <button type="submit" class="drugorzedny">Zamknij</button>
             </form>
+        }
+        else if (v.Status is "closed" or "published")
+        {
+            <p><a asp-page="Results" asp-route-votingId="@v.Id">Zobacz wyniki →</a></p>
         }
     </div>
 }

@@ -5,10 +5,9 @@ using QRCoder;
 
 namespace Glosowania.Pages.Print;
 
-// UWAGA: ta strona NIE jest jeszcze zabezpieczona logowaniem administratora —
-// logowanie admina powstaje dopiero w Etapie 4 (CLAUDE.md sekcja 11). Do tego czasu
-// dostęp do niej musi być ograniczony fizycznie (tylko na serwerze/w sieci lokalnej,
-// pod nadzorem obsługi). Nie zostawiaj tego stanu po wdrożeniu Etapu 4 — dopisz [Authorize].
+// Zabezpieczone konwencją AuthorizeFolder/AuthorizePage w Program.cs (polityka "Admin",
+// osobny schemat cookie od logowania tokenem) — nie strona per-page [Authorize], bo to
+// jedna z kilku stron admina chronionych tą samą polityką centralnie.
 //
 // Surowa wartość tokenu istnieje tylko w tej jednej odpowiedzi HTTP, zaraz po
 // wygenerowaniu — baza trzyma wyłącznie jej HMAC (I3/sekcja 4). Nie da się jej

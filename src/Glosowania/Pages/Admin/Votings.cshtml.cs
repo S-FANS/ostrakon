@@ -4,9 +4,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace Glosowania.Pages.Admin;
 
-// UWAGA: brak logowania administratora — jak Pages/Print/Tokens, to dopiero Etap 4
-// (CLAUDE.md sekcja 11). Otwieranie/zamykanie tutaj jest celowo minimalne — pełny
-// panel z SSE, wynikami i drugą turą powstaje w Etapie 4.
+// Zabezpieczone konwencją AuthorizeFolder("/Admin", "Admin") w Program.cs.
 public class VotingsModel(VotingService votingService) : PageModel
 {
     public List<VotingSummary> Votings { get; private set; } = [];

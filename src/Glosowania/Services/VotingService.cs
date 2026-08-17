@@ -112,6 +112,30 @@ public sealed class VotingService(Db db)
             "UPDATE voting SET status = 'closed' WHERE id = @votingId AND status = 'open'", new { votingId });
     }
 
+    // 'closed' -> 'published' to osobny, celowy krok administratora (nie automatyczny
+    // efekt zamknięcia) — wyniki są już liczalne od 'closed' (I6, patrz ResultsService),
+    // 'published' oznacza świadome ogłoszenie/zatwierdzenie do protokołu (Etap 5).
+    public void Publish(string votingId)
+    {
+        using var connection = db.OpenConnection();
+        connection.Execute(
+            "UPDATE voting SET status = 'published' WHERE id = @votingId AND status = 'closed'", new { votingId });
+    }
+
+    // Nowy, niezależny draft z tą samą konfiguracją i opcjami — dla głosowań, w których
+    // żadna opcja nie osiągnęła progu i trzeba powtórzyć wybór (np. remis albo brak
+    // większości). Admin edytuje/otwiera go tak jak każdy inny draft.
+    public string CreateSecondRound(string sourceVotingId)
+    {
+        var dane = Get(sourceVotingId) ?? throw new InvalidOperationException("Nie znaleziono głosowania.");
+        var (voting, options) = dane;
+
+        return CreateDraft(
+            voting.Title + " (II tura)", voting.Description, voting.Type, voting.MaxSelections, voting.AllowEmpty,
+            voting.Threshold, voting.ThresholdPercent, voting.ThresholdBase, voting.AbstainCountsInBase,
+            options.Select(o => o.Label).ToList());
+    }
+
     public List<VotingSummary> ListOpenForToken(string tokenId)
     {
         using var connection = db.OpenConnection();

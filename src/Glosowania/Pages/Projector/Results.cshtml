@@ -1,0 +1,22 @@
+@page "{votingId?}"
+@model Glosowania.Pages.Projector.ResultsModel
+@{
+    ViewData["Title"] = "Wyniki";
+}
+
+@if (Model.Wyniki is null)
+{
+    <p>Wyniki niedostępne (głosowanie jeszcze trwa albo nie zostało wskazane).</p>
+}
+else
+{
+    <h1>@Model.Wyniki.Voting.Title</h1>
+    @foreach (var opcja in Model.Wyniki.Options)
+    {
+        var wynik = Model.Wyniki.Wynik.Options.Single(o => o.OptionId == opcja.Id);
+        <p class="licznik-wynik">
+            @opcja.Label: <strong>@wynik.Votes</strong>
+            @(wynik.Passed ? "✓" : "")
+        </p>
+    }
+}
