@@ -1,0 +1,10 @@
+bin/
+obj/
+*.user
+.vs/
+keys/
+*.db
+*.db-shm
+*.db-wal
+*.pfx
+appsettings.Development.json

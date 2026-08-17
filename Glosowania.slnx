@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Glosowania.Tests/Glosowania.Tests.csproj" />
+    <Project Path="src/Glosowania/Glosowania.csproj" />
+  </Folder>
+</Solution>
