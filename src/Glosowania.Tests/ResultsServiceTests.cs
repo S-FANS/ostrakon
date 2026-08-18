@@ -102,6 +102,28 @@ public sealed class ResultsServiceTests : IDisposable
         Assert.NotNull(_resultsService.Policz(votingId));
     }
 
+    [Fact] // regresja: agregat po pustym zbiorze (JOIN od ballot_choice) mylił Dapper/SQLite
+           // przy ustalaniu typu kolumny COUNT(*) i rzucał wyjątkiem zamiast zwrócić 0.
+    public void WynikiDostepneGdyZamknietoBezZadnegoGlosu()
+    {
+        var votingId = _votingService.CreateDraft(
+            "Uchwała bez głosów", null, VotingType.Resolution, 1, false,
+            Threshold.Simple, null, ThresholdBase.ValidVotes, false, ["Za", "Przeciw", "Wstrzymuje się"]);
+        _votingService.Open(votingId);
+        _votingService.Close(votingId);
+
+        var wyniki = _resultsService.Policz(votingId);
+
+        Assert.NotNull(wyniki);
+        Assert.Equal(0, wyniki!.TotalBallotsCast);
+        Assert.Equal(0, wyniki.NonEmptyBallotsCast);
+        Assert.All(wyniki.Wynik.Options, o => Assert.Equal(0, o.Votes));
+        Assert.All(wyniki.Wynik.Options, o => Assert.False(o.Passed));
+
+        Assert.NotNull(_resultsService.KodyPotwierdzen(votingId));
+        Assert.Empty(_resultsService.KodyPotwierdzen(votingId)!);
+    }
+
     [Fact]
     public void DrugaTuraKopiujeKonfiguracjeITworzyNowyDraft()
     {

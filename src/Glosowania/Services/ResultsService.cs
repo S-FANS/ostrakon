@@ -30,12 +30,23 @@ public sealed class ResultsService(Db db, VotingService votingService)
         var idKart = connection.Query<string>(
             "SELECT id FROM ballot WHERE voting_id = @votingId ORDER BY RANDOM()", new { votingId }).ToList();
 
+        // LEWY JOIN od 'option' (zawsze ma >=2 wiersze dla tego głosowania — CreateDraft
+        // tego pilnuje), NIE od ballot_choice: agregat po pustym zbiorze źródłowym (głosowanie
+        // zamknięte z zerem oddanych głosów — rzadkie, ale realne) dawał pusty zestaw wierszy,
+        // na którym Microsoft.Data.Sqlite/Dapper nie potrafiły ustalić typu kolumny COUNT(*)
+        // (rzucało wyjątkiem materializacji zamiast zwrócić 0). Licząc od 'option' każda
+        // opcja zawsze dostaje wiersz, z COUNT 0 dla braku dopasowania.
         var glosyPerOpcja = connection.Query<GlosNaOpcje>(
             """
-            SELECT bc.option_id AS OptionId, COUNT(*) AS Ile
-            FROM (SELECT id FROM ballot WHERE voting_id = @votingId ORDER BY RANDOM()) b
-            JOIN ballot_choice bc ON bc.ballot_id = b.id
-            GROUP BY bc.option_id
+            SELECT o.id AS OptionId, COUNT(losowe.ballot_id) AS Ile
+            FROM option o
+            LEFT JOIN (
+                SELECT bc.option_id, bc.ballot_id
+                FROM (SELECT id FROM ballot WHERE voting_id = @votingId ORDER BY RANDOM()) b
+                JOIN ballot_choice bc ON bc.ballot_id = b.id
+            ) losowe ON losowe.option_id = o.id
+            WHERE o.voting_id = @votingId
+            GROUP BY o.id
             """, new { votingId })
             .ToDictionary(g => g.OptionId, g => (int)g.Ile);
 

@@ -1,11 +1,19 @@
 @page
 @model ProtocolModel
 @{
-    ViewData["Title"] = "Protokół";
+    ViewData["Title"] = "Protokół komisji skrutacyjnej";
 }
 
 <style>
     .nie-drukuj { margin-bottom: var(--odstep, 1.25rem); }
+    .naglowek-protokolu { margin-bottom: 2rem; }
+    .tabela-wynikow { width: 100%; border-collapse: collapse; margin: 1rem 0; }
+    .tabela-wynikow th, .tabela-wynikow td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid #ccc; }
+    .tabela-wynikow th { border-bottom: 2px solid #333; }
+    .wynik-koncowy { font-weight: 700; font-size: 1.2rem; margin: 1rem 0; }
+    .glosowanie-blok { margin-bottom: 2.5rem; break-inside: avoid; }
+    .podpisy { margin-top: 4rem; }
+    .linia-podpisu { margin-top: 3rem; border-top: 1px solid #333; width: 60%; padding-top: 0.3rem; font-size: 0.9rem; color: #555; }
     @@media print {
         .nie-drukuj { display: none; }
     }
@@ -15,7 +23,10 @@
     <button type="button" onclick="window.print()">Drukuj</button>
 </div>
 
-<h1>Protokół zjazdu</h1>
+<div class="naglowek-protokolu">
+    <h1>Protokół komisji skrutacyjnej</h1>
+    <p>Data: @DateTime.Now.ToString("dd.MM.yyyy")</p>
+</div>
 
 <h2>Integralność dziennika audytowego</h2>
 @if (Model.Integralnosc.Nienaruszony)
@@ -29,28 +40,56 @@ else
     </p>
 }
 
-@foreach (var wynik in Model.Wyniki)
-{
-    <h2>@wynik.Voting.Title</h2>
-    <p>Status: @wynik.Voting.Status —
-       kart oddanych: @wynik.TotalBallotsCast,
-       niepustych: @wynik.NonEmptyBallotsCast,
-       podstawa progu: @wynik.Wynik.Base</p>
-
-    <ul>
-        @foreach (var opcja in wynik.Options)
-        {
-            var wynikOpcji = wynik.Wynik.Options.Single(o => o.OptionId == opcja.Id);
-            <li>@opcja.Label: @wynikOpcji.Votes głosów — @(wynikOpcji.Passed ? "PRZESZŁO" : "nie przeszło")</li>
-        }
-    </ul>
-
-    <p>Kody potwierdzeń (kolejność losowa):
-        @string.Join(", ", Model.KodyPerGlosowanie.GetValueOrDefault(wynik.Voting.Id, []))
-    </p>
-}
-
 @if (Model.Wyniki.Count == 0)
 {
     <p>Brak zamkniętych głosowań do zaprotokołowania.</p>
 }
+
+@foreach (var wynik in Model.Wyniki)
+{
+    var nieważne = wynik.TotalBallotsCast - wynik.NonEmptyBallotsCast;
+    var jakiekolwiekPrzeszlo = wynik.Wynik.Options.Any(o => o.Passed);
+
+    <div class="glosowanie-blok">
+        <h2>@wynik.Voting.Title</h2>
+
+        <table class="tabela-wynikow">
+            <tbody>
+                <tr><td>Liczba osób uprawnionych do głosowania</td><td><strong>@(wynik.Voting.EligibleCount?.ToString() ?? "—")</strong></td></tr>
+                <tr><td>Liczba oddanych głosów (frekwencja)</td><td><strong>@wynik.TotalBallotsCast</strong></td></tr>
+                <tr><td>Liczba głosów ważnych</td><td><strong>@wynik.NonEmptyBallotsCast</strong></td></tr>
+                <tr><td>Liczba głosów nieważnych / pustych</td><td><strong>@nieważne</strong></td></tr>
+            </tbody>
+        </table>
+
+        <table class="tabela-wynikow">
+            <thead>
+                <tr><th>Opcja</th><th>Liczba głosów</th><th>Wynik</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var opcja in wynik.Options)
+                {
+                    var wynikOpcji = wynik.Wynik.Options.Single(o => o.OptionId == opcja.Id);
+                    <tr>
+                        <td>@opcja.Label</td>
+                        <td>@wynikOpcji.Votes</td>
+                        <td>@(wynikOpcji.Passed ? "PRZYJĘTO" : "nie przyjęto")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <p class="wynik-koncowy">Wynik głosowania: @(jakiekolwiekPrzeszlo ? "PRZYJĘTO" : "NIE PRZYJĘTO")</p>
+
+        <p>Kody potwierdzeń (kolejność losowa, nie odzwierciedla kolejności głosowania):
+            @string.Join(", ", Model.KodyPerGlosowanie.GetValueOrDefault(wynik.Voting.Id, []))
+        </p>
+    </div>
+}
+
+<div class="podpisy">
+    <h2>Podpisy komisji skrutacyjnej</h2>
+    <div class="linia-podpisu">Przewodniczący/a komisji — imię, nazwisko, podpis</div>
+    <div class="linia-podpisu">Członek/-kini komisji — imię, nazwisko, podpis</div>
+    <div class="linia-podpisu">Członek/-kini komisji — imię, nazwisko, podpis</div>
+</div>
