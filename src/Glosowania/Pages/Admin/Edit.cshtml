@@ -23,12 +23,13 @@
         <option value="single_choice">Jednokrotny wybór</option>
         <option value="multi_choice">Wielokrotny wybór</option>
         <option value="resolution">Uchwała (za / przeciw / wstrzymuję się)</option>
+        <option value="person_list">Lista osób (za / przeciw / wstrzymuję się dla każdej)</option>
     </select>
 
-    <label for="MaxSelections">Maksymalna liczba wyborów na karcie</label>
+    <label for="MaxSelections">Maksymalna liczba wyborów na karcie (nieużywane dla listy osób)</label>
     <input type="number" id="MaxSelections" name="MaxSelections" min="1" value="@Model.MaxSelections" />
 
-    <label><input type="checkbox" name="AllowEmpty" value="true" /> Dopuszczaj pustą kartę</label>
+    <label><input type="checkbox" name="AllowEmpty" value="true" /> Dopuszczaj pustą kartę (nieużywane dla listy osób — tam wstrzymanie się jest zawsze jawnym wyborem)</label>
 
     <label for="Threshold">Próg</label>
     <select id="Threshold" name="Threshold">
@@ -50,7 +51,7 @@
 
     <label><input type="checkbox" name="AbstainCountsInBase" value="true" /> Wstrzymujący liczą się do podstawy</label>
 
-    <label for="OptionLabels">Opcje (jedna na linię, minimum dwie)</label>
+    <label for="OptionLabels">Opcje (jedna na linię, minimum dwie) — dla listy osób: jedna osoba na linię, dla każdej powstaną automatycznie trzy opcje (Za / Przeciw / Wstrzymuję się)</label>
     <textarea id="OptionLabels" name="OptionLabels" rows="6">@Model.OptionLabels</textarea>
 
     <button type="submit">Utwórz</button>

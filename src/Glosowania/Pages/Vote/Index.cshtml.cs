@@ -20,6 +20,10 @@ public class IndexModel(VotingService votingService) : PageModel
     public Voting? WybraneGlosowanie { get; private set; }
     public List<Option> Opcje { get; private set; } = [];
 
+    // Tylko dla VotingType.PersonList — Opcje pogrupowane po trójkach (Za/Przeciw/
+    // Wstrzymuję się na osobę), patrz PersonListOptions. Puste dla pozostałych typów.
+    public List<(string Kandydat, List<Option> Wybory)> Kandydaci { get; private set; } = [];
+
     private string TokenId => User.FindFirst("token_id")!.Value;
 
     public IActionResult OnGet()
@@ -38,6 +42,13 @@ public class IndexModel(VotingService votingService) : PageModel
 
             WybraneGlosowanie = dane!.Value.Voting;
             Opcje = dane.Value.Options;
+
+            if (WybraneGlosowanie.Type == VotingType.PersonList)
+            {
+                Kandydaci = Opcje.Chunk(3)
+                    .Select(grupa => (PersonListOptions.NazwaKandydata(grupa[0].Label), grupa.ToList()))
+                    .ToList();
+            }
         }
 
         return Page();

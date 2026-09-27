@@ -134,6 +134,23 @@ a.przycisk.drugorzedny {
     flex-shrink: 0;
 }
 
+fieldset.kandydat {
+    border: 2px solid var(--kolor-obramowanie);
+    border-radius: 0.5rem;
+    margin: 0 0 var(--odstep) 0;
+    padding: 0.5rem 1rem 1rem 1rem;
+}
+
+fieldset.kandydat legend {
+    font-size: 1.2rem;
+    font-weight: 600;
+    padding: 0 0.5rem;
+}
+
+fieldset.kandydat .wybor {
+    margin-bottom: 0.5rem;
+}
+
 .komunikat {
     padding: 1rem;
     border-radius: 0.5rem;
@@ -170,6 +187,26 @@ a.przycisk.drugorzedny {
     word-break: break-all;
 }
 
+/* Kolory kodów potwierdzenia (Domain/ConfirmationCodeColor.cs) — każdy >= 5,8:1
+   na białym. Nazwa koloru zawsze wypisana obok, kolor to tylko skrót dla oka. */
+.kod-k0 { color: #b0001e; }
+.kod-k1 { color: #0044aa; }
+.kod-k2 { color: #1a6b1f; }
+.kod-k3 { color: #6f2a9e; }
+.kod-k4 { color: #a84800; }
+
+.kod-kolor {
+    text-align: center;
+    font-size: 1.4rem;
+    font-weight: 700;
+}
+
+ul.kody {
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 1.2rem;
+    font-weight: 700;
+}
+
 .stopka-krok {
     text-align: center;
     color: #555555;
@@ -204,8 +241,65 @@ body.rzutnik h1 {
     margin: 0.5rem 0;
 }
 
+/* Panel admina (Pages/Shared/_AdminLayout.cshtml) — osobny od widoku wyborcy.
+   Sekcja 9 ("jeden ekran = jedna decyzja, bez menu") dotyczy ekranów głosowania;
+   operator porusza się między wieloma stronami w ciągu dnia zjazdu i bez stałej
+   nawigacji musiałby pamiętać adresy URL. */
+.nav-admin {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    max-width: 40rem;
+    margin: 0 auto var(--odstep) auto;
+    padding: 0.75rem;
+    background: var(--kolor-akcent);
+    border-radius: 0.5rem;
+}
+
+.nav-admin a,
+.nav-admin button {
+    display: inline-block;
+    width: auto;
+    min-height: auto;
+    margin: 0;
+    padding: 0.5rem 0.85rem;
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--kolor-akcent-tekst);
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.45);
+    border-radius: 0.4rem;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.nav-admin a.aktywny {
+    background: rgba(255, 255, 255, 0.25);
+}
+
+.nav-admin a:hover,
+.nav-admin button:hover {
+    background: rgba(255, 255, 255, 0.15);
+}
+
+.nav-admin form {
+    margin: 0 0 0 auto;
+}
+
+/* Wydruki (kartki, protokoły): elementy sterujące (nawigacja, przyciski, formularze
+   konfiguracji) znikają na papierze — zostaje tylko treść do podpisania. Scalone tu
+   z osobna zdefiniowanych reguł na każdej stronie Print/*, żeby nie duplikować. */
+.nie-drukuj {
+    margin-bottom: var(--odstep);
+}
+
 @media print {
     body {
         padding: 0;
+    }
+
+    .nie-drukuj {
+        display: none;
     }
 }

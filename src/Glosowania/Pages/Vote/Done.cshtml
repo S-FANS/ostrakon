@@ -5,8 +5,14 @@
 }
 
 <h1>Głos oddany</h1>
-<p>Twój kod potwierdzenia:</p>
-<p class="licznik">@Model.Kod</p>
-<p>Zapisz go — po zamknięciu głosowania będziesz mógł sprawdzić, czy Twój głos znalazł się w puli.</p>
+@if (Model.Kod is not null)
+{
+    var kolor = Glosowania.Domain.ConfirmationCodeColor.Dla(Model.Kod);
+    <p>Twój kod potwierdzenia:</p>
+    <p class="licznik @kolor.KlasaCss">@Model.Kod</p>
+    <p class="kod-kolor @kolor.KlasaCss">Kolor: @kolor.Nazwa</p>
+    <p>Zapisz kod i zapamiętaj kolor — po zamknięciu głosowania znajdziesz swój kod
+       w grupie „@kolor.Nazwa" na liście i sprawdzisz, czy Twój głos znalazł się w puli.</p>
+}
 
 <a class="przycisk" asp-page="/Vote/Index">Wróć do listy głosowań</a>

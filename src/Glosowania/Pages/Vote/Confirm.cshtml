@@ -17,6 +17,16 @@ else
     {
         <p>Wybrałeś: <strong>karta pusta</strong></p>
     }
+    else if (Model.JestListaOsob)
+    {
+        <p>Wybrałeś:</p>
+        <ul>
+            @foreach (var etykieta in Model.WybraneEtykiety)
+            {
+                <li><strong>@etykieta</strong></li>
+            }
+        </ul>
+    }
     else
     {
         <p>Wybrałeś: <strong>@string.Join(", ", Model.WybraneEtykiety)</strong></p>

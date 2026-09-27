@@ -30,6 +30,8 @@ else
 
     <p><a asp-page="/Projector/Results" asp-route-votingId="@Model.VotingId">Widok na rzutnik →</a></p>
 
+    <p><a class="przycisk" asp-page="/Print/ElectionProtocol" asp-route-votingId="@Model.VotingId">Protokół wyborczy komisji</a></p>
+
     @if (Model.Wyniki.Voting.Status == "closed")
     {
         <form method="post" asp-page-handler="Publikuj">
@@ -43,12 +45,34 @@ else
         <button type="submit" class="drugorzedny">Utwórz drugą turę</button>
     </form>
 
+    <h2>Integralność dziennika audytowego</h2>
+    @if (Model.Integralnosc.Nienaruszony)
+    {
+        <p>Dziennik audytowy NIENARUSZONY — @Model.Integralnosc.LiczbaWpisow wpis(ów), łańcuch hashy spójny.</p>
+    }
+    else
+    {
+        <p class="komunikat blad">
+            Dziennik audytowy NARUSZONY od wpisu #@Model.Integralnosc.PierwszyNaruszonyWpisId (@Model.Integralnosc.Powod).
+        </p>
+    }
+
     <h2>Kody potwierdzeń</h2>
-    <p>Kolejność jest celowo losowa i nie odzwierciedla kolejności oddawania głosów.</p>
-    <ul>
-        @foreach (var kod in Model.KodyPotwierdzen ?? [])
-        {
-            <li>@kod</li>
-        }
-    </ul>
+    <p>Kody pogrupowane według koloru, w grupie alfabetycznie — kolejność nie
+       odzwierciedla kolejności oddawania głosów.</p>
+    @* Sortowanie alfabetyczne jest bezpieczne: kod jest losowy, więc jego porządek
+       leksykograficzny nie mówi nic o chwili oddania głosu (w przeciwieństwie do
+       kolejności wstawiania wierszy, której nigdy nie pokazujemy — patrz I7). *@
+    @foreach (var grupa in (Model.KodyPotwierdzen ?? [])
+        .GroupBy(Glosowania.Domain.ConfirmationCodeColor.Dla)
+        .OrderBy(g => g.Key.Indeks))
+    {
+        <h3 class="@grupa.Key.KlasaCss">@grupa.Key.Nazwa (@grupa.Count())</h3>
+        <ul class="kody @grupa.Key.KlasaCss">
+            @foreach (var kod in grupa.OrderBy(k => k, StringComparer.Ordinal))
+            {
+                <li>@kod</li>
+            }
+        </ul>
+    }
 }

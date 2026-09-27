@@ -9,5 +9,13 @@ public enum VotingType
 {
     SingleChoice,
     MultiChoice,
-    Resolution
+    Resolution,
+
+    // Lista kandydatów/osób: każdy wiersz wpisany przez admina generuje TRZY kolejne
+    // wiersze w 'option' (Za/Przeciw/Wstrzymuję się dla tej osoby, patrz PersonListOptions)
+    // — dokładnie ten sam trik co Resolution, tylko powtórzony N razy w jednym
+    // głosowaniu i na jednej karcie. BallotService.CastVote grupuje opcje po trójkach
+    // (sort_order / 3) i wymaga DOKŁADNIE jednego zaznaczenia w każdej grupie —
+    // to jedyne miejsce w projekcie, gdzie walidacja świadomie zależy od typu.
+    PersonList
 }

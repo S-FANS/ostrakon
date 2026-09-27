@@ -28,7 +28,7 @@ public sealed class BallotService(Db db)
 
         var glosowanie = connection.QuerySingleOrDefault<GlosowanieDoOddania>(
             """
-            SELECT status AS Status, max_selections AS MaxSelections, allow_empty AS AllowEmpty
+            SELECT status AS Status, type AS Type, max_selections AS MaxSelections, allow_empty AS AllowEmpty
             FROM voting WHERE id = @votingId
             """, new { votingId });
 
@@ -37,17 +37,34 @@ public sealed class BallotService(Db db)
 
         var wybrane = optionIds.Distinct().ToList();
 
-        if (wybrane.Count == 0 && !glosowanie.JestPustyDozwolony)
-            return new CastVoteOutcome(CastVoteResult.NieprawidlowyWybor, null);
-        if (wybrane.Count > glosowanie.MaxSelectionsInt)
-            return new CastVoteOutcome(CastVoteResult.NieprawidlowyWybor, null);
-
         // Lista opcji z formularza NIGDY nie jest ufana samodzielnie — muszą realnie
         // należeć do tego głosowania, inaczej ktoś mógłby wstrzyknąć option_id z innego voting_id.
-        var poprawneOpcje = connection.Query<string>(
-            "SELECT id FROM option WHERE voting_id = @votingId", new { votingId }).ToHashSet();
+        var opcjeGlosowania = connection.Query<string>(
+            "SELECT id FROM option WHERE voting_id = @votingId ORDER BY sort_order", new { votingId }).ToList();
+        var poprawneOpcje = opcjeGlosowania.ToHashSet();
         if (wybrane.Any(o => !poprawneOpcje.Contains(o)))
             return new CastVoteOutcome(CastVoteResult.NieprawidlowyWybor, null);
+
+        if (glosowanie.Type == "person_list")
+        {
+            // Każda osoba z listy to TRZY kolejne wiersze w 'option' (Za/Przeciw/Wstrzymuję
+            // się — patrz PersonListOptions), w tej właśnie kolejności wygenerowane przez
+            // VotingService. Grupowanie po trójkach jest tu bezpieczne dokładnie dlatego —
+            // nie jest to założenie "z powietrza". Karta musi mieć dokładnie jedno zaznaczenie
+            // na osobę: bez tego wymogu "pominięcie" kandydata byłoby trzecim, ukrytym
+            // sposobem na wstrzymanie się, obok jawnej opcji "Wstrzymuję się" — dwa różne
+            // zapisy tego samego w bazie utrudniałyby audyt i protokół.
+            var grupy = opcjeGlosowania.Chunk(3);
+            if (grupy.Any(grupa => grupa.Count(o => wybrane.Contains(o)) != 1))
+                return new CastVoteOutcome(CastVoteResult.NieprawidlowyWybor, null);
+        }
+        else
+        {
+            if (wybrane.Count == 0 && !glosowanie.JestPustyDozwolony)
+                return new CastVoteOutcome(CastVoteResult.NieprawidlowyWybor, null);
+            if (wybrane.Count > glosowanie.MaxSelectionsInt)
+                return new CastVoteOutcome(CastVoteResult.NieprawidlowyWybor, null);
+        }
 
         using var transaction = connection.BeginTransaction();
         try
@@ -86,7 +103,7 @@ public sealed class BallotService(Db db)
     // MaxSelections/AllowEmpty jako long, nie int/bool: SQLite/Microsoft.Data.Sqlite zawsze
     // zwraca INTEGER jako Int64, a Dapper przy materializacji wielokolumnowej przez
     // konstruktor rekordu wymaga DOKŁADNEGO dopasowania typu (patrz identyczny komentarz w VotingService).
-    private sealed record GlosowanieDoOddania(string Status, long MaxSelections, long AllowEmpty)
+    private sealed record GlosowanieDoOddania(string Status, string Type, long MaxSelections, long AllowEmpty)
     {
         public int MaxSelectionsInt => (int)MaxSelections;
         public bool JestPustyDozwolony => AllowEmpty != 0;

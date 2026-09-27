@@ -23,7 +23,7 @@ builder.Services.AddRazorPages(options =>
     options.Conventions.AuthorizeFolder("/Admin", "Admin");
     options.Conventions.AllowAnonymousToPage("/Admin/Login");
     options.Conventions.AuthorizePage("/Print/Tokens", "Admin");
-    options.Conventions.AuthorizePage("/Print/Protocol", "Admin");
+    options.Conventions.AuthorizePage("/Print/ElectionProtocol", "Admin");
 });
 
 // Cookie auth, claim = token_id (CLAUDE.md sekcja 4). Brak ról ani innych claimów —
@@ -73,6 +73,7 @@ builder.Services.AddSingleton<AuditLog>();
 builder.Services.AddSingleton<VotingService>();
 builder.Services.AddSingleton<BallotService>();
 builder.Services.AddSingleton<ResultsService>();
+builder.Services.AddSingleton<SettingsService>();
 builder.Services.AddHostedService<BackupService>();
 
 // Klucze Data Protection MUSZĄ przetrwać restart serwera. Domyślnie ASP.NET Core

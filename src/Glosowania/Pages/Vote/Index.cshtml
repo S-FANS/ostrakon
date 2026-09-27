@@ -34,17 +34,37 @@ else
 
     <form method="post" asp-page="/Vote/Confirm">
         <input type="hidden" name="VotingId" value="@Model.WybraneGlosowanie.Id" />
-        @{
-            var wieluWyborow = Model.WybraneGlosowanie.MaxSelections > 1;
-        }
-        @foreach (var opcja in Model.Opcje)
+        @if (Model.WybraneGlosowanie.Type == Glosowania.Domain.VotingType.PersonList)
         {
-            <div class="wybor">
-                <label>
-                    <input type="@(wieluWyborow ? "checkbox" : "radio")" name="Wybor" value="@opcja.Id" />
-                    @opcja.Label
-                </label>
-            </div>
+            for (var g = 0; g < Model.Kandydaci.Count; g++)
+            {
+                var (kandydat, wybory) = Model.Kandydaci[g];
+                <fieldset class="kandydat">
+                    <legend>@kandydat</legend>
+                    @for (var i = 0; i < wybory.Count; i++)
+                    {
+                        <div class="wybor">
+                            <label>
+                                <input type="radio" name="Wybor[@g]" value="@wybory[i].Id" required />
+                                @Glosowania.Domain.PersonListOptions.Captions[i]
+                            </label>
+                        </div>
+                    }
+                </fieldset>
+            }
+        }
+        else
+        {
+            var wieluWyborow = Model.WybraneGlosowanie.MaxSelections > 1;
+            foreach (var opcja in Model.Opcje)
+            {
+                <div class="wybor">
+                    <label>
+                        <input type="@(wieluWyborow ? "checkbox" : "radio")" name="Wybor" value="@opcja.Id" />
+                        @opcja.Label
+                    </label>
+                </div>
+            }
         }
         <button type="submit">Dalej</button>
     </form>

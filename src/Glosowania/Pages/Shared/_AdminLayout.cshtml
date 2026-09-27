@@ -1,0 +1,31 @@
+@{
+    bool Aktywna(string sciezka) => Context.Request.Path.StartsWithSegments(sciezka);
+}
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] – Głosowania (admin)</title>
+    <link rel="stylesheet" href="~/app.css" asp-append-version="true" />
+</head>
+<body>
+    @* Osobny layout od widoku wyborcy — "jeden ekran = jedna decyzja" (sekcja 9) dotyczy
+       ekranów GŁOSOWANIA, nie narzędzi operatora, który w ciągu dnia zjazdu skacze
+       między wieloma stronami i inaczej gubi się bez stałej nawigacji. *@
+    <nav class="nav-admin nie-drukuj">
+        <a asp-page="/Admin/Votings" class="@(Aktywna("/Admin/Votings") ? "aktywny" : "")">Głosowania</a>
+        <a asp-page="/Admin/Edit" class="@(Aktywna("/Admin/Edit") ? "aktywny" : "")">+ Nowe głosowanie</a>
+        <a asp-page="/Print/Tokens" class="@(Aktywna("/Print/Tokens") ? "aktywny" : "")">Wydruk tokenów</a>
+        <a asp-page="/Admin/Tokens" class="@(Aktywna("/Admin/Tokens") ? "aktywny" : "")">Token rezerwowy</a>
+        <a asp-page="/Admin/Settings" class="@(Aktywna("/Admin/Settings") ? "aktywny" : "")">Ustawienia zjazdu</a>
+        <form method="post" asp-page="/Admin/Login" asp-page-handler="Wyloguj">
+            <button type="submit">Wyloguj</button>
+        </form>
+    </nav>
+    <main>
+        @RenderBody()
+    </main>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

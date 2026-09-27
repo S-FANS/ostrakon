@@ -1,0 +1,30 @@
+@page
+@model SettingsModel
+@using Glosowania.Services
+@{
+    ViewData["Title"] = "Ustawienia zjazdu";
+}
+
+<h1>Ustawienia zjazdu</h1>
+<p>Wpisz raz na początku zjazdu. Te dane będą wstawiane do każdego protokołu wyborczego — w razie potrzeby można je tam zmienić dla pojedynczego protokołu.</p>
+
+@if (Model.Zapisano)
+{
+    <div class="komunikat uwaga">Zapisano ustawienia.</div>
+}
+
+<form method="post">
+    <label for="Miasto">Miejscowość (miasto zjazdu)</label>
+    <input type="text" asp-for="Miasto" />
+
+    <label for="Przewodniczacy">Przewodniczący Komisji Skrutacyjnej</label>
+    <input type="text" asp-for="Przewodniczacy" />
+
+    @for (var i = 0; i < SettingsService.LiczbaCzlonkow; i++)
+    {
+        <label for="Czlonkowie_@(i)_">Członek Komisji @(i + 1)</label>
+        <input type="text" id="Czlonkowie_@(i)_" name="Czlonkowie[@i]" value="@Model.Czlonkowie[i]" />
+    }
+
+    <button type="submit">Zapisz</button>
+</form>

@@ -73,4 +73,10 @@ public class LoginModel(AdminAuthService adminAuth, LoginRateLimiter rateLimiter
 
         return RedirectToPage("Votings");
     }
+
+    public async Task<IActionResult> OnPostWylogujAsync()
+    {
+        await HttpContext.SignOutAsync(AdminAuthService.SchemeName);
+        return RedirectToPage("Login");
+    }
 }

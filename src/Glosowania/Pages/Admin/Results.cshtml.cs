@@ -5,17 +5,19 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace Glosowania.Pages.Admin;
 
 // Zabezpieczone konwencją AuthorizeFolder("/Admin", "Admin") w Program.cs.
-public class ResultsModel(ResultsService resultsService, VotingService votingService) : PageModel
+public class ResultsModel(ResultsService resultsService, VotingService votingService, AuditLog auditLog) : PageModel
 {
     public string VotingId { get; private set; } = "";
     public VotingResults? Wyniki { get; private set; }
     public List<string>? KodyPotwierdzen { get; private set; }
+    public IntegrityCheckResult Integralnosc { get; private set; } = null!;
 
     public void OnGet(string votingId)
     {
         VotingId = votingId;
         Wyniki = resultsService.Policz(votingId);
         KodyPotwierdzen = resultsService.KodyPotwierdzen(votingId);
+        Integralnosc = auditLog.SprawdzIntegralnosc();
     }
 
     public IActionResult OnPostPublikuj(string votingId)

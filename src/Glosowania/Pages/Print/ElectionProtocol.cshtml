@@ -1,0 +1,265 @@
+@page "{votingId}"
+@model ElectionProtocolModel
+@{
+    ViewData["Title"] = "Protokół wyborczy";
+}
+
+@functions {
+    // "Niepotrzebne skreślić" — gdy komisja wybrała wariant, pozostałe są przekreślone
+    // jak długopisem na papierowym wzorze. Bez wyboru zostają wszystkie, do skreślenia ręcznie.
+    private static Microsoft.AspNetCore.Html.IHtmlContent Skresl(string[] warianty, string? wybrany)
+    {
+        var czesci = warianty.Select(w =>
+        {
+            var tekst = System.Net.WebUtility.HtmlEncode(w);
+            return string.IsNullOrEmpty(wybrany) || w == wybrany ? tekst : $"<s>{tekst}</s>";
+        });
+        return new Microsoft.AspNetCore.Html.HtmlString(string.Join(" / ", czesci));
+    }
+}
+
+@*
+    Wygląd odwzorowuje papierowy wzór protokołu Komisji Skrutacyjnej (Załącznik nr 1
+    do Ordynacji Wyborczej FANS): Times 12 pt, niebieski tytuł, punkty 1–6 pogrubione,
+    podpunkty "a)", kropkowane pola do wpisania. Jednostki w pt/cm, a nie rem — arkusz
+    ma wyglądać tak samo niezależnie od powiększonej czcionki panelu (html 20 px).
+    Style są lokalne dla tej strony, żeby nie obciążać budżetu app.css (8 kB).
+*@
+<style>
+    main { max-width: 23cm; }
+
+    .arkusz {
+        font-family: "Times New Roman", Times, serif;
+        font-size: 12pt;
+        line-height: 1.5;
+        color: #000;
+        background: #fff;
+        border: 1px solid var(--kolor-obramowanie);
+        padding: 2cm 2.3cm;
+        margin: 0 auto;
+    }
+    .arkusz p { margin: 0 0 8pt; }
+
+    .arkusz .tytul { text-align: center; font-weight: 700; margin-bottom: 26pt; }
+    .arkusz .tytul p { margin: 0 0 10pt; }
+    .arkusz .tytul .numer { color: #2f5496; }
+
+    .arkusz .wstep { text-align: justify; line-height: 1.8; margin-bottom: 14pt; }
+
+    /* Punkty 1–6: "1." z wiszącym wcięciem, jak w edytorze tekstu. */
+    .arkusz ol { list-style: none; margin: 0; padding: 0; }
+    .arkusz .punkty { counter-reset: punkt; }
+    .arkusz .punkty > li { counter-increment: punkt; position: relative; padding-left: 0.65cm; margin-bottom: 12pt; }
+    .arkusz .punkty > li::before { content: counter(punkt) "."; position: absolute; left: 0; font-weight: 700; }
+    .arkusz .naglowek { font-weight: 700; margin-bottom: 6pt; }
+
+    /* Podpunkty "a)" — domyślne type="a" daje "a.", wzór ma nawias. */
+    .arkusz .podpunkty { counter-reset: podpunkt; margin-left: 0.3cm; }
+    .arkusz .podpunkty > li { counter-increment: podpunkt; position: relative; padding-left: 0.65cm; margin-bottom: 8pt; }
+    .arkusz .podpunkty > li::before { content: counter(podpunkt, lower-alpha) ")"; position: absolute; left: 0; }
+
+    /* Pole do wpisania: kropki pod tekstem. W .wiersz ostatnie pole ciągnie się do końca linii. */
+    .arkusz .pole { display: inline-block; min-width: 3.2cm; border-bottom: 1.5px dotted #000; padding: 0 3pt; line-height: 1.2; text-align: center; }
+    .arkusz .pole.dlugie { min-width: 6.5cm; }
+    .arkusz .wiersz { display: flex; align-items: baseline; gap: 4pt; }
+    .arkusz .wiersz > .pole { flex: 1; min-width: 2cm; text-align: left; }
+    .arkusz .liczba, .arkusz .wiersz > .pole.liczba { flex: none; min-width: 2.8cm; text-align: center; }
+
+    .arkusz .pole-wyboru { margin: 4pt 0 10pt; }
+    .arkusz .nawias { color: #943634; }
+    .arkusz .uwaga { font-size: 10pt; margin-bottom: 8pt; }
+    .arkusz .konkluzja { line-height: 1.9; }
+    .arkusz .konkluzja .pole { text-align: left; }
+
+    .arkusz .podpisy { margin-top: 3.5cm; break-inside: avoid; }
+    .arkusz .podpisy .naglowek { margin-bottom: 14pt; }
+    .arkusz .podpisy ol { counter-reset: podpis; margin-left: 0.6cm; }
+    .arkusz .podpisy li { counter-increment: podpis; margin-bottom: 16pt; }
+    .arkusz .podpisy li::before { content: counter(podpis) ".\00a0\00a0\00a0"; }
+    .arkusz .podpisy .pole { min-width: 5.5cm; }
+
+    .formularz-protokolu fieldset { border: 1px solid var(--kolor-obramowanie); margin: 0 0 var(--odstep); padding: 0.5rem 1rem 1rem; }
+    .formularz-protokolu input[type="date"] { font: inherit; padding: 0.5rem; width: 100%; margin-bottom: var(--odstep); }
+
+    @@media (max-width: 700px) {
+        .arkusz { padding: 1cm 0.6cm; font-size: 11pt; }
+        .arkusz .pole.dlugie { min-width: 4cm; }
+    }
+
+    @@page { size: A4; margin: 2cm 2.3cm; }
+
+    @@media print {
+        main { max-width: none; }
+        .arkusz { border: 0; padding: 0; }
+        /* Jak we wzorze: strona 1 kończy się na kworum, strona 2 to wyniki, konkluzja i podpisy. */
+        .arkusz .nowa-strona { break-before: page; }
+        .arkusz li, .arkusz .wiersz { break-inside: avoid; }
+    }
+</style>
+
+@if (Model.Wyniki is null)
+{
+    <h1>Protokół niedostępny</h1>
+    <p>Protokół można sporządzić dopiero po zamknięciu głosowania.</p>
+    <a class="przycisk drugorzedny" asp-page="/Admin/Votings">Wróć do listy</a>
+    return;
+}
+
+@{
+    var w = Model.Wyniki;
+    var niewazne = w.TotalBallotsCast - w.NonEmptyBallotsCast;
+    string Albo(string? wartosc) => string.IsNullOrWhiteSpace(wartosc) ? "……" : wartosc;
+}
+
+<div class="nie-drukuj">
+    <h1>Protokół wyborczy — @w.Voting.Title</h1>
+    <p>Jeden protokół dotyczy jednego głosowania. Uzupełnij formularz i kliknij „Utwórz protokół”, a potem „Drukuj”. Liczby głosów system wpisuje sam.</p>
+    <p>Miejscowość i skład komisji są wstawiane z <a asp-page="/Admin/Settings">ustawień zjazdu</a> — zmiana tutaj dotyczy tylko tego protokołu.</p>
+
+    <form method="get" class="formularz-protokolu" id="formularz-protokolu">
+        <fieldset>
+            <legend>Nagłówek</legend>
+            <label for="Numer">Numer protokołu</label>
+            <input type="text" asp-for="Numer" />
+            <label for="Rok">Rok</label>
+            <input type="text" asp-for="Rok" />
+            <label for="Data">Data sporządzenia</label>
+            <input type="date" asp-for="Data" />
+            <label for="Miasto">Miejscowość (miasto zjazdu)</label>
+            <input type="text" asp-for="Miasto" />
+        </fieldset>
+
+        <fieldset>
+            <legend>Przedmiot głosowania</legend>
+            <label for="Przedmiot">Rodzaj</label>
+            <select asp-for="Przedmiot" asp-items="@(new SelectList(ElectionProtocolModel.Przedmioty))">
+                <option value="">— zostaw do skreślenia ręcznie —</option>
+            </select>
+            <label for="OpisPrzedmiotu">Opis</label>
+            <input type="text" asp-for="OpisPrzedmiotu" />
+        </fieldset>
+
+        <fieldset>
+            <legend>Skład Komisji Skrutacyjnej</legend>
+            <label for="Przewodniczacy">Przewodniczący Komisji</label>
+            <input type="text" asp-for="Przewodniczacy" />
+            @for (var i = 0; i < ElectionProtocolModel.LiczbaCzlonkow; i++)
+            {
+                <label for="Czlonkowie_@(i)_">Członek Komisji</label>
+                <input type="text" id="Czlonkowie_@(i)_" name="Czlonkowie[@i]" value="@Model.Czlonkowie[i]" />
+            }
+        </fieldset>
+
+        <fieldset>
+            <legend>Kworum</legend>
+            <label for="WydaneKarty">Liczba unikalnych dostępów do systemu</label>
+            <input type="number" min="0" asp-for="WydaneKarty" />
+        </fieldset>
+
+        <fieldset>
+            <legend>Konkluzja</legend>
+            <label for="RodzajFunkcji">Na</label>
+            <select asp-for="RodzajFunkcji" asp-items="@(new SelectList(ElectionProtocolModel.RodzajeFunkcji))">
+                <option value="">— zostaw do skreślenia ręcznie —</option>
+            </select>
+            <label for="NazwaFunkcji">Nazwa funkcji / stanowiska</label>
+            <input type="text" asp-for="NazwaFunkcji" />
+            <label for="Rozstrzygniecie">Rozstrzygnięcie</label>
+            <select asp-for="Rozstrzygniecie" asp-items="@(new SelectList(ElectionProtocolModel.Rozstrzygniecia))">
+                <option value="">— zostaw do skreślenia ręcznie —</option>
+            </select>
+            <label for="Osoba">Imię i nazwisko lub nazwa uczelni/samorządu</label>
+            <input type="text" asp-for="Osoba" />
+        </fieldset>
+
+        <button type="submit">Utwórz protokół</button>
+    </form>
+
+    <button type="button" class="drugorzedny" onclick="window.print()">Drukuj</button>
+    <p><a asp-page="/Admin/Results" asp-route-votingId="@Model.VotingId">← Wróć do wyników</a></p>
+    <h2>Podgląd wydruku</h2>
+</div>
+
+<article class="arkusz">
+    <div class="tytul">
+        <p class="numer">PROTOKÓŁ WYBORCZY @Albo(Model.Numer)/@Albo(Model.Rok)</p>
+        <p>KOMISJI SKRUTACYJNEJ</p>
+        <p>FORUM AKADEMII NAUK STOSOWANYCH</p>
+        <p>PARLAMENTU STUDENTÓW RZECZYPOSPOLITEJ POLSKIEJ</p>
+    </div>
+
+    <p class="wstep">
+        Sporządzony dnia <span class="pole">@Model.DataSlownie</span>
+        w <span class="pole dlugie">@Model.Miasto</span> podczas
+        Zjazdu Rady Delegatów Forum Akademii Nauk Stosowanych.
+    </p>
+
+    <ol class="punkty">
+        <li>
+            <div class="naglowek">
+                Przedmiot głosowania: @Skresl(ElectionProtocolModel.Przedmioty, Model.Przedmiot)@(string.IsNullOrEmpty(Model.Przedmiot) ? " (niepotrzebne skreślić)" : ""):
+            </div>
+            <div class="wiersz"><span class="pole">@Model.OpisPrzedmiotu</span></div>
+        </li>
+        <li>
+            <div class="naglowek">Tryb głosowania (zaznaczyć właściwe):</div>
+            @* System realizuje wyłącznie głosowanie tajne — zaznaczone na stałe. *@
+            <div class="pole-wyboru"><span class="nawias">[X]</span> Głosowanie tajne</div>
+            <div class="pole-wyboru"><span class="nawias">[&nbsp;&nbsp;]</span> Głosowanie jawne</div>
+        </li>
+        <li>
+            <div class="naglowek">Skład Komisji Skrutacyjnej:</div>
+            <ol class="podpunkty">
+                <li><div class="wiersz">Przewodniczący Komisji: <span class="pole">@Model.Przewodniczacy</span></div></li>
+                @foreach (var czlonek in Model.Czlonkowie.Take(ElectionProtocolModel.LiczbaCzlonkow))
+                {
+                    <li><div class="wiersz">Członek Komisji: <span class="pole">@czlonek</span></div></li>
+                }
+            </ol>
+        </li>
+        <li>
+            <div class="naglowek">Ustalenia dotyczące kworum i ważności głosowania:</div>
+            <ol class="podpunkty">
+                <li>Liczba Delegatów uprawnionych do głosowania: <span class="pole liczba">@w.Voting.EligibleCount</span></li>
+                <li>Liczba unikalnych dostępów do systemu: <span class="pole liczba">@Model.WydaneKarty</span></li>
+                <li>Liczba głosów oddanych i zarejestrowanych w systemie: <span class="pole liczba">@w.TotalBallotsCast</span></li>
+                <li>Liczba głosów WAŻNYCH: <span class="pole liczba">@w.NonEmptyBallotsCast</span></li>
+                <li>Liczba głosów NIEWAŻNYCH: <span class="pole liczba">@niewazne</span></li>
+            </ol>
+        </li>
+        <li class="nowa-strona">
+            <div class="naglowek">Wyniki głosowania:</div>
+            <p class="uwaga">(Wpisać nazwiska kandydatów, nazwy uczelni/samorządów lub opcje: ZA, PRZECIW, WSTRZYMUJĘ SIĘ oraz liczbę głosów)</p>
+            <ol class="podpunkty">
+                @foreach (var opcja in w.Options)
+                {
+                    var glosy = w.Wynik.Options.Single(o => o.OptionId == opcja.Id).Votes;
+                    <li><div class="wiersz"><span class="pole">@opcja.Label</span> – <span class="pole liczba">@glosy</span> @ElectionProtocolModel.Glosow(glosy)</div></li>
+                }
+            </ol>
+        </li>
+        <li>
+            <div class="naglowek">Konkluzja Komisji Skrutacyjnej:</div>
+            <p class="konkluzja">
+                Komisja stwierdza, że w wyniku powyższego głosowania, na
+                @Skresl(ElectionProtocolModel.RodzajeFunkcji, Model.RodzajFunkcji)@(string.IsNullOrEmpty(Model.RodzajFunkcji) ? " (niepotrzebne skreślić)" : "")
+                <span class="pole dlugie">@Model.NazwaFunkcji</span>
+            </p>
+            <p class="konkluzja">
+                został(a) @Skresl(ElectionProtocolModel.Rozstrzygniecia, Model.Rozstrzygniecie)@(string.IsNullOrEmpty(Model.Osoba) ? " (wpisać imię i nazwisko lub nazwę uczelni/samorządu)" : ""):
+                <span class="pole dlugie">@Model.Osoba</span>
+            </p>
+            <p>uzyskując wymaganą większość głosów.</p>
+        </li>
+    </ol>
+
+    <div class="podpisy">
+        <div class="naglowek">Podpisy członków Komisji:</div>
+        <ol>
+            @for (var i = 0; i < ElectionProtocolModel.LiczbaCzlonkow + 1; i++)
+            {
+                <li><span class="pole"></span></li>
+            }
+        </ol>
+    </div>
+</article>

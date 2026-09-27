@@ -33,6 +33,19 @@ public sealed class BallotServiceTests : IDisposable
 
     private List<string> OpcjeId(string votingId) => _votingService.Get(votingId)!.Value.Options.Select(o => o.Id).ToList();
 
+    private string UtworzListeOsobIOtworz(params string[] kandydaci)
+    {
+        var etykiety = kandydaci
+            .SelectMany(kandydat => Enumerable.Range(0, PersonListOptions.Captions.Length)
+                .Select(i => PersonListOptions.BudujEtykiete(kandydat, i)))
+            .ToList();
+        var votingId = _votingService.CreateDraft(
+            "Poparcie dla kandydatów", null, VotingType.PersonList, kandydaci.Length, false,
+            Threshold.Simple, null, ThresholdBase.ValidVotes, false, etykiety);
+        _votingService.Open(votingId);
+        return votingId;
+    }
+
     [Fact]
     public void PoprawnyGlosDajeSukcesIKodPotwierdzenia()
     {
@@ -169,5 +182,51 @@ public sealed class BallotServiceTests : IDisposable
         var wynik = _ballotService.CastVote(votingId, "token-1", [opcje[0], opcje[1]]);
 
         Assert.Equal(CastVoteResult.Sukces, wynik.Result);
+    }
+
+    [Fact]
+    public void ListaOsobPoJednymZaznaczeniuNaOsobeJestAkceptowana()
+    {
+        var votingId = UtworzListeOsobIOtworz("Jan Kowalski", "Anna Nowak");
+        var opcje = OpcjeId(votingId); // [Jan-Za, Jan-Przeciw, Jan-Wstrzymuje, Anna-Za, Anna-Przeciw, Anna-Wstrzymuje]
+
+        var wynik = _ballotService.CastVote(votingId, "token-1", [opcje[0], opcje[4]]); // Jan: Za, Anna: Przeciw
+
+        Assert.Equal(CastVoteResult.Sukces, wynik.Result);
+    }
+
+    [Fact]
+    public void ListaOsobPominiecieOsobyJestOdrzucane()
+    {
+        var votingId = UtworzListeOsobIOtworz("Jan Kowalski", "Anna Nowak");
+        var opcje = OpcjeId(votingId);
+
+        // Zaznaczenie tylko dla Jana, Anna pominięta — niedopuszczalne (I8/I9, sekcja 10:
+        // "pominięcie" nie może być cichym trzecim sposobem na wstrzymanie się).
+        var wynik = _ballotService.CastVote(votingId, "token-1", [opcje[0]]);
+
+        Assert.Equal(CastVoteResult.NieprawidlowyWybor, wynik.Result);
+    }
+
+    [Fact]
+    public void ListaOsobDwaZaznaczeniaDlaJednejOsobyJestOdrzucane()
+    {
+        var votingId = UtworzListeOsobIOtworz("Jan Kowalski", "Anna Nowak");
+        var opcje = OpcjeId(votingId);
+
+        // Za I Przeciw jednocześnie dla Jana.
+        var wynik = _ballotService.CastVote(votingId, "token-1", [opcje[0], opcje[1], opcje[4]]);
+
+        Assert.Equal(CastVoteResult.NieprawidlowyWybor, wynik.Result);
+    }
+
+    [Fact]
+    public void ListaOsobPustaKartaJestOdrzucana()
+    {
+        var votingId = UtworzListeOsobIOtworz("Jan Kowalski", "Anna Nowak");
+
+        var wynik = _ballotService.CastVote(votingId, "token-1", []);
+
+        Assert.Equal(CastVoteResult.NieprawidlowyWybor, wynik.Result);
     }
 }

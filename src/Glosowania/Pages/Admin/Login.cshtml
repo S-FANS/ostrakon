@@ -2,6 +2,9 @@
 @model LoginModel
 @{
     ViewData["Title"] = "Logowanie administratora";
+    // Bez paska nawigacji z _AdminLayout — przed zalogowaniem każdy link i tak odbije
+    // z powrotem tutaj, więc tylko myliłby.
+    Layout = "_Layout";
 }
 
 @if (Model.Blad is not null)

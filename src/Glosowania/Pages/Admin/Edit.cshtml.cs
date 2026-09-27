@@ -46,7 +46,7 @@ public class EditModel(VotingService votingService) : PageModel
 
     public IActionResult OnPost()
     {
-        var etykiety = OptionLabels
+        var linie = OptionLabels
             .Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
             .ToList();
 
@@ -56,20 +56,40 @@ public class EditModel(VotingService votingService) : PageModel
             return Page();
         }
 
-        if (etykiety.Count < 2)
+        var typ = EnumMapping.ParseVotingType(Type);
+        var jestListaOsob = typ == VotingType.PersonList;
+
+        if (jestListaOsob && linie.Count < 1)
+        {
+            Blad = "Podaj co najmniej jedną osobę (po jednej na linię).";
+            return Page();
+        }
+        if (!jestListaOsob && linie.Count < 2)
         {
             Blad = "Podaj co najmniej dwie opcje (po jednej na linię).";
             return Page();
         }
+
+        // Lista osób: każda linia to nazwisko, z którego generujemy TRZY opcje
+        // (Za/Przeciw/Wstrzymuję się) — patrz komentarz przy VotingType.PersonList.
+        // "Wstrzymuję się" jest zawsze jawnym wyborem, więc pusta karta tu nie ma
+        // sensu (AllowEmpty wymuszone na false), a MaxSelections = liczba osób,
+        // bo dokładnie tyle zaznaczeń ma docelowo mieć kompletna karta.
+        var etykiety = jestListaOsob
+            ? linie.SelectMany(kandydat => Enumerable.Range(0, PersonListOptions.Captions.Length)
+                .Select(i => PersonListOptions.BudujEtykiete(kandydat, i))).ToList()
+            : linie;
+        var maxSelections = jestListaOsob ? linie.Count : MaxSelections;
+        var allowEmpty = jestListaOsob ? false : AllowEmpty;
 
         try
         {
             votingService.CreateDraft(
                 Title.Trim(),
                 string.IsNullOrWhiteSpace(Description) ? null : Description.Trim(),
-                EnumMapping.ParseVotingType(Type),
-                MaxSelections,
-                AllowEmpty,
+                typ,
+                maxSelections,
+                allowEmpty,
                 EnumMapping.ParseThreshold(Threshold),
                 ThresholdPercent,
                 EnumMapping.ParseThresholdBase(ThresholdBase),

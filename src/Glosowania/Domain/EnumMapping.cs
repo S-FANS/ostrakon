@@ -10,6 +10,7 @@ public static class EnumMapping
         VotingType.SingleChoice => "single_choice",
         VotingType.MultiChoice => "multi_choice",
         VotingType.Resolution => "resolution",
+        VotingType.PersonList => "person_list",
         _ => throw new ArgumentOutOfRangeException(nameof(type))
     };
 
@@ -18,6 +19,7 @@ public static class EnumMapping
         "single_choice" => VotingType.SingleChoice,
         "multi_choice" => VotingType.MultiChoice,
         "resolution" => VotingType.Resolution,
+        "person_list" => VotingType.PersonList,
         _ => throw new ArgumentOutOfRangeException(nameof(value), value, "Nieznany voting.type")
     };
 

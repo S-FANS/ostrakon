@@ -34,6 +34,7 @@
         else if (v.Status is "closed" or "published")
         {
             <p><a asp-page="Results" asp-route-votingId="@v.Id">Zobacz wyniki →</a></p>
+            <p><a asp-page="/Print/ElectionProtocol" asp-route-votingId="@v.Id">Protokół wyborczy do druku →</a></p>
         }
     </div>
 }
