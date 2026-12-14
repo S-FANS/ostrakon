@@ -12,8 +12,19 @@
     <p>Brak głosowań.</p>
 }
 
+@{
+    // Nagłówki grup — patrz VotingService.ListAll (otwarte i ostatnio zamknięte na górze).
+    string[] naglowki = ["Trwa teraz", "Ostatnio zamknięte", "Do otwarcia", "Zakończone wcześniej"];
+    long? poprzedniaGrupa = null;
+}
+
 @foreach (var v in Model.Votings)
 {
+    if (v.Grupa != poprzedniaGrupa)
+    {
+        <h2>@naglowki[v.Grupa]</h2>
+        poprzedniaGrupa = v.Grupa;
+    }
     <div class="wybor">
         <div><strong>@v.Title</strong> — @v.Type — <em>@v.Status</em></div>
         @if (v.Status == "draft")

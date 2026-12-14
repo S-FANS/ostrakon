@@ -1,4 +1,5 @@
 using Glosowania.Services;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace Glosowania.Pages.Projector;
@@ -11,8 +12,15 @@ public class CounterModel(VotingService votingService) : PageModel
     public string? Tytul { get; private set; }
     public int Uprawnieni { get; private set; }
 
-    public void OnGet(string? votingId)
+    // Przycisk „Zamknij i pokaż wyniki” renderujemy tylko dla zalogowanego administratora
+    // (ten sam laptop, który wyświetla rzutnik). Sam POST idzie do /Admin/Votings, więc
+    // i tak jest chroniony polityką "Admin" i ograniczeniem do tego komputera.
+    public bool JestAdminem { get; private set; }
+
+    public async Task OnGetAsync(string? votingId)
     {
+        JestAdminem = (await HttpContext.AuthenticateAsync(AdminAuthService.SchemeName)).Succeeded;
+
         VotingId = votingId;
         if (votingId is null)
             return;

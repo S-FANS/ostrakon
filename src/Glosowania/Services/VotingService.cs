@@ -6,6 +6,9 @@ namespace Glosowania.Services;
 
 public sealed record VotingSummary(string Id, string Title, string Type, string Status);
 
+// Grupa: 0 = otwarte, 1 = ostatnio zamknięte, 2 = szkice, 3 = zakończone wcześniej.
+public sealed record AdminVotingSummary(string Id, string Title, string Type, string Status, long Grupa);
+
 // CRUD konfiguracji głosowań + otwieranie/zamykanie/publikowanie. Zdarzenia
 // administracyjne (utworzenie, otwarcie, zamknięcie, publikacja) trafiają do AuditLog —
 // nigdy treść ani fakt oddania konkretnego głosu (I10), tylko fakty na poziomie
@@ -136,11 +139,36 @@ public sealed class VotingService(Db db, AuditLog auditLog)
         }
     }
 
-    public List<VotingSummary> ListAll()
+    // Lista dla panelu admina, ułożona tak, żeby na zjeździe przy ~20 głosowaniach nie
+    // trzeba było przewijać: najpierw otwarte, potem to ostatnio zamknięte (zwykle właśnie
+    // wróciliśmy z rzutnika i chcemy wyników), potem szkice do otwarcia, na końcu reszta.
+    // Kolejność zamknięć bierzemy z audit_log (id rośnie z czasem, zdarzenie 'closed' jest
+    // na poziomie całego głosowania — nic nie mówi o pojedynczych głosach, I10).
+    public List<AdminVotingSummary> ListAll()
     {
         using var connection = db.OpenConnection();
-        return connection.Query<VotingSummary>(
-            "SELECT id AS Id, title AS Title, type AS Type, status AS Status FROM voting ORDER BY rowid DESC").ToList();
+        return connection.Query<AdminVotingSummary>(
+            """
+            WITH zamkniecia AS (
+                SELECT json_extract(payload, '$.votingId') AS voting_id, MAX(id) AS kolejnosc
+                FROM audit_log WHERE event_type = 'closed'
+                GROUP BY json_extract(payload, '$.votingId')
+            ),
+            z AS (
+                SELECT v.id, v.title, v.type, v.status, v.rowid AS r, zam.kolejnosc
+                FROM voting v LEFT JOIN zamkniecia zam ON zam.voting_id = v.id
+            )
+            SELECT id AS Id, title AS Title, type AS Type, status AS Status,
+                   CASE
+                       WHEN status = 'open' THEN 0
+                       WHEN status IN ('closed', 'published')
+                            AND kolejnosc = (SELECT MAX(kolejnosc) FROM z) THEN 1
+                       WHEN status = 'draft' THEN 2
+                       ELSE 3
+                   END AS Grupa
+            FROM z
+            ORDER BY Grupa, kolejnosc DESC, r DESC
+            """).ToList();
     }
 
     public (Voting Voting, List<Option> Options)? Get(string votingId)

@@ -21,6 +21,28 @@ public sealed class VotingServiceTests : IDisposable
         bool zWstrzymujeSie = false) =>
         _votingService.CreateDraft("Test", null, typ, max, prog, procent, podstawa, wpisy ?? ["A", "B", "C"], zWstrzymujeSie);
 
+    // Na zjeździe przy ~20 głosowaniach bieżące musi być na górze listy w panelu —
+    // otwarte, potem ostatnio zamknięte, potem szkice, na końcu starsze zakończone.
+    [Fact]
+    public void ListaAdminaPokazujeNajpierwOtwartePotemOstatnioZamkniete()
+    {
+        var stare = Utworz();
+        var ostatnie = Utworz();
+        var szkic = Utworz();
+        var otwarte = Utworz();
+
+        _votingService.Open(stare);
+        _votingService.Close(stare);
+        _votingService.Open(ostatnie);
+        _votingService.Close(ostatnie);
+        _votingService.Open(otwarte);
+
+        var lista = _votingService.ListAll();
+
+        Assert.Equal([otwarte, ostatnie, szkic, stare], lista.Select(v => v.Id));
+        Assert.Equal([0L, 1L, 2L, 3L], lista.Select(v => v.Grupa));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData(50.0)]

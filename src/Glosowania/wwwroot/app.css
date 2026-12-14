@@ -319,3 +319,8 @@ body.rzutnik h1 {
         display: none;
     }
 }
+
+body.rzutnik form {
+    width: min(30rem, 90vw);
+    margin-top: 2rem;
+}

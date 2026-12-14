@@ -13,10 +13,23 @@ else
     <h1>@Model.Tytul</h1>
     <p class="licznik-ogromny"><span id="licznik">0</span>/@Model.Uprawnieni</p>
 
+    @if (Model.JestAdminem)
+    {
+        @* Pojawia się, gdy zagłosowali wszyscy uprawnieni — bez wracania do listy głosowań. *@
+        <form id="zamknij" method="post" asp-page="/Admin/Votings" asp-page-handler="ZamknijIPokaz" hidden>
+            <input type="hidden" name="id" value="@Model.VotingId" />
+            <button type="submit">Zamknij i pokaż wyniki</button>
+        </form>
+    }
+
     <script>
+        var uprawnieni = @Model.Uprawnieni;
         var zrodlo = new EventSource("/sse/frekwencja/@Model.VotingId");
         zrodlo.onmessage = function (zdarzenie) {
             document.getElementById("licznik").textContent = zdarzenie.data;
+            var przycisk = document.getElementById("zamknij");
+            if (przycisk && uprawnieni > 0 && parseInt(zdarzenie.data, 10) >= uprawnieni)
+                przycisk.hidden = false;
         };
     </script>
 }
