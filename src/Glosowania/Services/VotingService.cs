@@ -251,6 +251,18 @@ public sealed class VotingService(Db db, AuditLog auditLog)
         return connection.QuerySingle<long>("SELECT COUNT(*) FROM voting WHERE status = 'open'") > 0;
     }
 
+    // Stan "co jest teraz otwarte" dla automatycznego odświeżania telefonów (/sse/glosowania).
+    // Celowo GLOBALNY, a nie per token: każdy telefon dostaje ten sam strumień, więc ani treść,
+    // ani długość, ani moment wiadomości nie zależą od tego, kto głosował (sekcja 10).
+    // Identyfikatory otwartych głosowań nie są tajne — i tak widać je w adresach stron.
+    // Sortowanie po id (nie po rowid), żeby ten sam zbiór dawał zawsze ten sam napis.
+    public string OtwarteGlosowaniaStan()
+    {
+        using var connection = db.OpenConnection();
+        return string.Join(",", connection.Query<string>(
+            "SELECT id FROM voting WHERE status = 'open' ORDER BY id"));
+    }
+
     public List<VotingSummary> ListOpenForToken(string tokenId)
     {
         using var connection = db.OpenConnection();

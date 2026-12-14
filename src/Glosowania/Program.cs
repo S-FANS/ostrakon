@@ -223,6 +223,46 @@ app.MapGet("/sse/frekwencja/{votingId}", async (string votingId, HttpContext con
     }
 });
 
+// Automatyczne odświeżanie telefonów po otwarciu/zamknięciu głosowania (SSE).
+// Wysyła listę identyfikatorów otwartych głosowań — przy połączeniu i potem TYLKO przy
+// zmianie; strona porównuje ją ze stanem z chwili załadowania (_Odswiezanie.cshtml).
+// Strumień jest identyczny dla wszystkich (bez token_id), więc niczego nie zdradza
+// o konkretnym głosującym. Co 15 s komentarz ": \n\n", żeby router/telefon nie uznał
+// cichego połączenia za martwe. Po zerwaniu przeglądarka sama łączy się ponownie
+// i od razu dostaje aktualny stan.
+app.MapGet("/sse/glosowania", async (HttpContext context, VotingService votingService, CancellationToken anulowano) =>
+{
+    context.Response.Headers.ContentType = "text/event-stream";
+    context.Response.Headers.CacheControl = "no-cache";
+
+    string? wyslany = null;
+    var sekundyCiszy = 0;
+    try
+    {
+        while (!anulowano.IsCancellationRequested)
+        {
+            var stan = votingService.OtwarteGlosowaniaStan();
+            if (stan != wyslany)
+            {
+                await context.Response.WriteAsync($"data: {stan}\n\n", anulowano);
+                wyslany = stan;
+                sekundyCiszy = 0;
+            }
+            else if (++sekundyCiszy >= 15)
+            {
+                await context.Response.WriteAsync(": \n\n", anulowano);
+                sekundyCiszy = 0;
+            }
+            await context.Response.Body.FlushAsync(anulowano);
+            await Task.Delay(TimeSpan.FromSeconds(1), anulowano);
+        }
+    }
+    catch (OperationCanceledException)
+    {
+        // Telefon zamknął stronę albo zasnął — normalne zakończenie strumienia.
+    }
+}).RequireAuthorization();
+
 // Migracje uruchamiamy raz przy starcie, na osobnym połączeniu, przed przyjęciem
 // pierwszego żądania — offline'owy serwer na sali nie może czekać na leniwą inicjalizację.
 using (var scope = app.Services.CreateScope())

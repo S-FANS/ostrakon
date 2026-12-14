@@ -1,0 +1,54 @@
+@model Glosowania.Pages.Shared.Odswiezanie
+@using Glosowania.Pages.Shared
+@*
+    Automatyczne odświeżanie po otwarciu/zamknięciu głosowania — patrz /sse/glosowania
+    w Program.cs i opis trybów w Odswiezanie.cs. Bez htmx i bez dodatkowych plików:
+    EventSource jest wbudowany w każdą przeglądarkę.
+*@
+<div class="komunikat uwaga" id="odswiezanie-info" hidden></div>
+<script>
+    (function () {
+        var stanStrony = "@Model.Stan";
+        var tryb = "@Model.Tryb";
+        var votingId = "@Model.VotingId";
+        var info = document.getElementById("odswiezanie-info");
+        var zrodlo = null;
+
+        function pokaz(tekst) {
+            info.textContent = tekst;
+            info.hidden = false;
+        }
+
+        function obsluz(stan) {
+            if (stan === stanStrony) { return; }
+            if (tryb === "Lista") {
+                location.replace("/Vote");
+                return;
+            }
+            var otwarte = stan === "" ? [] : stan.split(",");
+            var naStarcie = stanStrony === "" ? [] : stanStrony.split(",");
+            var noweGlosowanie = otwarte.some(function (id) { return naStarcie.indexOf(id) < 0; });
+            if (tryb === "Karta" && otwarte.indexOf(votingId) < 0) {
+                pokaz("To głosowanie zostało zamknięte. Głosu nie można już oddać.");
+                window.scrollTo(0, 0);
+            } else if (tryb === "Kod" && noweGlosowanie) {
+                pokaz("Rozpoczęło się kolejne głosowanie. Gdy zapiszesz kod, przejdź dalej.");
+            }
+        }
+
+        function polacz() {
+            if (zrodlo) { zrodlo.close(); }
+            zrodlo = new EventSource("/sse/glosowania");
+            zrodlo.onmessage = function (zdarzenie) { obsluz(zdarzenie.data); };
+        }
+
+        // Telefony usypiają kartę w tle i nie zawsze same wznawiają połączenie od razu
+        // po wybudzeniu — po powrocie do strony łączymy się na nowo, a pierwsza
+        // wiadomość niesie aktualny stan.
+        document.addEventListener("visibilitychange", function () {
+            if (document.visibilityState === "visible") { polacz(); }
+        });
+
+        polacz();
+    })();
+</script>

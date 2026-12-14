@@ -130,4 +130,23 @@ public sealed class VotingServiceTests : IDisposable
         Assert.Equal(ThresholdBase.ValidVotes, voting.ThresholdBase);
         Assert.Equal(9, opcje.Count); // 3 osoby × Za/Przeciw/Wstrzymuję się
     }
+
+    // Podstawa automatycznego odświeżania telefonów (/sse/glosowania): napis zmienia się
+    // przy otwarciu i zamknięciu, a szkice nie są w nim widoczne.
+    [Fact]
+    public void StanOtwartychZmieniaSiePrzyOtwarciuIZamknieciu()
+    {
+        var a = Utworz();
+        var b = Utworz();
+        Assert.Equal("", _votingService.OtwarteGlosowaniaStan());
+
+        _votingService.Open(a);
+        Assert.Equal(a, _votingService.OtwarteGlosowaniaStan());
+
+        _votingService.Open(b);
+        Assert.Equal(string.Join(",", new[] { a, b }.Order(StringComparer.Ordinal)), _votingService.OtwarteGlosowaniaStan());
+
+        _votingService.Close(a);
+        Assert.Equal(b, _votingService.OtwarteGlosowaniaStan());
+    }
 }

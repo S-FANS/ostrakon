@@ -7,6 +7,7 @@
 
 @if (Model.WybraneGlosowanie is null)
 {
+    <partial name="_Odswiezanie" model="new Glosowania.Pages.Shared.Odswiezanie(Model.StanOtwartych, Glosowania.Pages.Shared.TrybOdswiezania.Lista)" />
     <h1>Głosowania</h1>
 
     @if (Model.OtwarteGlosowania.Count == 0)
@@ -31,6 +32,8 @@ else
     var listaOsob = glosowanie.Type.MaKarteOsob();
     // Limit "Za" (= liczba mandatów) tylko w wyborach do organu (KartaGlosowania.Ocen); 0 = bez limitu.
     var limitZa = glosowanie.Type == VotingType.SeatElection ? glosowanie.MaxSelections : 0;
+
+    <partial name="_Odswiezanie" model="new Glosowania.Pages.Shared.Odswiezanie(Model.StanOtwartych, Glosowania.Pages.Shared.TrybOdswiezania.Karta, glosowanie.Id)" />
 
     <form method="post" asp-page-handler="Glosuj" id="karta"
           data-lista-osob="@(listaOsob ? "1" : "0")" data-grupy="@Model.Kandydaci.Count" data-max="@glosowanie.MaxSelections" data-limit-za="@limitZa">

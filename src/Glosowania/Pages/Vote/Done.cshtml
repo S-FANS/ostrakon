@@ -4,6 +4,10 @@
     ViewData["Title"] = "Głos oddany";
 }
 
+@{
+    var tryb = Model.Kod is null ? Glosowania.Pages.Shared.TrybOdswiezania.Lista : Glosowania.Pages.Shared.TrybOdswiezania.Kod;
+}
+<partial name="_Odswiezanie" model="new Glosowania.Pages.Shared.Odswiezanie(Model.StanOtwartych, tryb)" />
 <h1>Głos oddany</h1>
 @if (Model.Kod is not null)
 {

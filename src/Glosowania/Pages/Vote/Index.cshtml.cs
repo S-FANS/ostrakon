@@ -35,6 +35,10 @@ public class IndexModel(VotingService votingService, BallotService ballotService
     // Wstrzymuję się na osobę), patrz KartaGlosowania.Grupa. Puste dla pozostałych typów.
     public List<(string Kandydat, List<Option> Wybory)> Kandydaci { get; private set; } = [];
 
+    // Stan otwartych głosowań w chwili renderowania — punkt odniesienia dla automatycznego
+    // odświeżania (_Odswiezanie.cshtml).
+    public string StanOtwartych { get; private set; } = "";
+
     private string TokenId => User.FindFirst("token_id")!.Value;
 
     public async Task<IActionResult> OnGetAsync()
@@ -42,6 +46,10 @@ public class IndexModel(VotingService votingService, BallotService ballotService
         if (!tokenService.CzyMozeGlosowac(TokenId))
             return await WylogujAnulowanyAsync();
 
+        // Stan PRZED listą: gdyby głosowanie otworzyło się pomiędzy, strona go nie pokaże,
+        // ale strumień SSE od razu zgłosi różnicę i odświeży — w odwrotnej kolejności
+        // taka zmiana mogłaby przepaść.
+        StanOtwartych = votingService.OtwarteGlosowaniaStan();
         OtwarteGlosowania = votingService.ListOpenForToken(TokenId);
 
         var votingId = VotingId ?? (OtwarteGlosowania.Count == 1 ? OtwarteGlosowania[0].Id : null);
