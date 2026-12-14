@@ -8,3 +8,6 @@ keys/
 *.db-wal
 *.pfx
 appsettings.Development.json
+appsettings.Local.json
+qr/
+App_Data/

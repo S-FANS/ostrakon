@@ -35,6 +35,8 @@ public class IndexModel(TokenService tokenService, LoginRateLimiter rateLimiter)
 
     public void OnGet()
     {
+        // Np. "token anulowany" po wylogowaniu przez Vote/Index.
+        Blad = TempData["Blad"] as string;
     }
 
     public IActionResult OnPostSzukaj()

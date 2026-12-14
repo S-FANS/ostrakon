@@ -56,7 +56,7 @@ public class ElectionProtocolModel(ResultsService resultsService, SettingsServic
 
         // Tylko przy pierwszym wejściu (bez parametrów formularza) — po "Utwórz protokół"
         // obowiązuje to, co komisja wpisała, nawet jeśli celowo wyczyściła pole.
-        if (Request.Query.Count == 0)
+        if (!Request.Query.Keys.Any(k => k != "handler"))
         {
             var ustawienia = settingsService.Wczytaj();
             Miasto = ustawienia.Miasto;
@@ -71,6 +71,19 @@ public class ElectionProtocolModel(ResultsService resultsService, SettingsServic
 
         while (Czlonkowie.Count < LiczbaCzlonkow)
             Czlonkowie.Add(null);
+    }
+
+    // Ten sam protokół jako .docx do dalszej edycji w Wordzie (ElectionProtocolDocx).
+    // Dane jak w OnGet — przycisk "Pobierz .docx" wysyła ten sam formularz.
+    public IActionResult OnGetDocx(string votingId)
+    {
+        OnGet(votingId);
+        if (Wyniki is null)
+            return RedirectToPage(new { votingId, handler = (string?)null });
+
+        var numer = string.Concat($"{Numer}-{Rok}".Where(c => char.IsLetterOrDigit(c) || c == '-')).Trim('-');
+        var nazwa = numer.Length == 0 ? "Protokół wyborczy.docx" : $"Protokół wyborczy {numer}.docx";
+        return File(ElectionProtocolDocx.Utworz(this), ElectionProtocolDocx.ContentType, nazwa);
     }
 
     public string DataSlownie => Data?.ToString("d MMMM yyyy", Polski) ?? "";

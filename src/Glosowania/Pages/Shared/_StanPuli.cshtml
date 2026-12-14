@@ -1,0 +1,12 @@
+@model Dictionary<string, int>
+@{
+    int Ile(string status) => Model.GetValueOrDefault(status, 0);
+}
+@* Stan puli tokenów — pozwala zauważyć pomyłkę (np. "wydrukowano 35, a w bazie jest 70
+   kartek do wydania" = pula wygenerowana dwa razy). Do głosowania uprawniają tylko
+   kartki "do wydania" i "w użyciu"; ich suma to liczba uprawnionych przy otwarciu. *@
+<div class="komunikat uwaga">
+    Pula tokenów: <strong>@(Ile("issued") + Ile("active"))</strong> uprawniających do głosowania
+    (@Ile("issued") jeszcze nieużytych, @Ile("active") z ustawionym PIN-em),
+    @Ile("reserve") rezerwowych, @Ile("revoked") anulowanych.
+</div>

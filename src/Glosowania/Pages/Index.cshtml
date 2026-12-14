@@ -16,9 +16,39 @@
         <form method="post" asp-page-handler="Szukaj">
             <label for="Token">Token z kartki</label>
             <input type="text" id="Token" name="Token" value="@Model.Token"
-                   autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX" autofocus />
+                   autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"
+                   maxlength="14" placeholder="XXXX-XXXX-XXXX" autofocus />
             <button type="submit">Dalej</button>
         </form>
+        <script>
+            // Formatowanie tokenu w trakcie wpisywania: wielkie litery + myślnik co 4 znaki,
+            // żeby nikt nie musiał wpisywać myślników ręcznie. Czysta wygoda — serwer i tak
+            // normalizuje wpis (TokenService.Normalizuj), więc bez JS logowanie działa tak samo.
+            (function () {
+                var pole = document.getElementById("Token");
+
+                function formatuj(surowy) {
+                    return surowy.replace(/(.{4})(?=.)/g, "$1-");
+                }
+
+                pole.addEventListener("input", function () {
+                    // Ile znaków tokenu (bez myślników) stoi przed kursorem — po przeformatowaniu
+                    // kursor wraca za ten sam znak, a nie skacze na koniec pola.
+                    var przedKursorem = pole.value.slice(0, pole.selectionStart)
+                        .replace(/[^0-9a-z]/gi, "").length;
+                    var surowy = pole.value.toUpperCase().replace(/[^0-9A-Z]/g, "").slice(0, 12);
+                    var sformatowany = formatuj(surowy);
+                    if (sformatowany === pole.value) { return; }
+                    pole.value = sformatowany;
+
+                    var pozycja = 0;
+                    for (var licznik = 0; pozycja < sformatowany.length && licznik < przedKursorem; pozycja++) {
+                        if (sformatowany[pozycja] !== "-") { licznik++; }
+                    }
+                    pole.setSelectionRange(pozycja, pozycja);
+                });
+            })();
+        </script>
         break;
 
     case KrokLogowania.UstawPin:

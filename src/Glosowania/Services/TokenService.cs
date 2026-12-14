@@ -90,6 +90,69 @@ public sealed class TokenService
         return ActivateReserveResult.Aktywowano;
     }
 
+    public enum RevokeResult { Anulowano, NieZnaleziono, JuzAnulowany }
+
+    // Anulowanie pojedynczej kartki (np. niewydana kartka z nadwyżki puli, uszkodzona,
+    // wydrukowana przez pomyłkę). Tak jak przy aktywacji rezerwy operator wpisuje surowy
+    // token z FIZYCZNEJ kartki — baza nie ma nic innego, po czym dałoby się ją wskazać.
+    // Token anulowany nie zaloguje się, a CastVote odrzuci głos nawet z wcześniej
+    // wydanym ciasteczkiem. Już oddane głosy zostają (są anonimowe — nie da się ich cofnąć).
+    // Dozwolone także w trakcie głosowania; eligible_count otwartego głosowania się
+    // nie zmienia (snapshot z chwili otwarcia).
+    public RevokeResult Revoke(string rawToken)
+    {
+        var token = FindByRawToken(rawToken);
+        if (token is null)
+            return RevokeResult.NieZnaleziono;
+        if (token.Status == "revoked")
+            return RevokeResult.JuzAnulowany;
+
+        using var connection = _db.OpenConnection();
+        connection.Execute("UPDATE token SET status = 'revoked' WHERE id = @id", new { id = token.Id });
+
+        _auditLog.Zapisz("token_revoked", new { tokenId = token.Id });
+        return RevokeResult.Anulowano;
+    }
+
+    public enum RevokeAllResult { Anulowano, TrwaGlosowanie }
+
+    // Anulowanie CAŁEJ puli (np. pomyłka przy generowaniu przed zjazdem). Blokowane,
+    // gdy jakiekolwiek głosowanie jest otwarte — to operacja "od nowa", nie na trakcie
+    // głosowania. Sprawdzenie i zmiana w jednym poleceniu, żeby nie dało się wcisnąć
+    // otwarcia głosowania pomiędzy nimi.
+    public (RevokeAllResult Wynik, int Liczba) RevokeAll()
+    {
+        using var connection = _db.OpenConnection();
+        using var transaction = connection.BeginTransaction();
+
+        var trwa = connection.QuerySingle<long>(
+            "SELECT COUNT(*) FROM voting WHERE status = 'open'", transaction: transaction) > 0;
+        if (trwa)
+            return (RevokeAllResult.TrwaGlosowanie, 0);
+
+        var liczba = connection.Execute("UPDATE token SET status = 'revoked' WHERE status <> 'revoked'", transaction: transaction);
+        transaction.Commit();
+
+        _auditLog.Zapisz("all_tokens_revoked", new { liczba });
+        return (RevokeAllResult.Anulowano, liczba);
+    }
+
+    // Liczby tokenów wg statusu — do kontroli puli (np. "wydrukowano 35, a w bazie jest 70
+    // wydanych" = pula wygenerowana dwa razy).
+    public Dictionary<string, int> CountByStatus()
+    {
+        using var connection = _db.OpenConnection();
+        return connection.Query<(string Status, long Liczba)>("SELECT status, COUNT(*) FROM token GROUP BY status")
+            .ToDictionary(r => r.Status, r => (int)r.Liczba);
+    }
+
+    public bool CzyMozeGlosowac(string tokenId)
+    {
+        using var connection = _db.OpenConnection();
+        return connection.QuerySingle<long>(
+            "SELECT COUNT(*) FROM token WHERE id = @tokenId AND status IN ('issued', 'active')", new { tokenId }) > 0;
+    }
+
     public TokenRow? FindByRawToken(string rawToken)
     {
         using var connection = _db.OpenConnection();

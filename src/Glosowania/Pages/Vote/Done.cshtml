@@ -13,6 +13,29 @@
     <p class="kod-kolor @kolor.KlasaCss">Kolor: @kolor.Nazwa</p>
     <p>Zapisz kod i zapamiętaj kolor — po zamknięciu głosowania znajdziesz swój kod
        w grupie „@kolor.Nazwa" na liście i sprawdzisz, czy Twój głos znalazł się w puli.</p>
-}
 
-<a class="przycisk" asp-page="/Vote/Index">Wróć do listy głosowań</a>
+    @* Celowy próg przed wyjściem: kod pokazujemy tylko raz (TempData), a głosu nie da
+       się cofnąć. Zaznaczenie pola wymusza chwilę uwagi, zanim kod zniknie z ekranu.
+       Zwykły GET bez nazwy pola — nic nie trafia do adresu ani na serwer. *@
+    <form method="get" asp-page="/Vote/Index">
+        <div class="wybor">
+            <label>
+                <input type="checkbox" id="kod-zapisany" required />
+                Mam zapisany kod i kolor. Rozumiem, że po przejściu dalej nie zobaczę ich ponownie, a głosu nie da się cofnąć.
+            </label>
+        </div>
+        <button type="submit" id="dalej">Wróć do listy głosowań</button>
+    </form>
+    <script>
+        (function () {
+            var pole = document.getElementById("kod-zapisany");
+            var dalej = document.getElementById("dalej");
+            dalej.disabled = !pole.checked;
+            pole.addEventListener("change", function () { dalej.disabled = !pole.checked; });
+        })();
+    </script>
+}
+else
+{
+    <a class="przycisk" asp-page="/Vote/Index">Wróć do listy głosowań</a>
+}

@@ -16,7 +16,8 @@ else
         var wynik = Model.Wyniki.Wynik.Options.Single(o => o.OptionId == opcja.Id);
         <p class="licznik-wynik">
             @opcja.Label: <strong>@wynik.Votes</strong>
-            @(wynik.Passed ? "✓" : "")
+            @(wynik.Evaluated && wynik.Passed ? "✓" : "")
+            @(wynik.Tie ? "— remis" : "")
         </p>
     }
 }

@@ -24,7 +24,7 @@ public sealed record IntegrityCheckResult(bool Nienaruszony, long? PierwszyNarus
 public sealed class AuditLog(Db db)
 {
     private static readonly string[] DozwoloneTypyZdarzen =
-        ["voting_created", "opened", "closed", "published", "reserve_activated"];
+        ["voting_created", "opened", "closed", "published", "reserve_activated", "token_revoked", "all_tokens_revoked"];
 
     public void Zapisz(string eventType, object payload)
     {

@@ -36,6 +36,9 @@ To jest najważniejsza sekcja pliku. **Wszystkie te reguły wyglądają jak bł�
 | I8 | Odpowiedź po oddaniu głosu ma **identyczną długość** niezależnie od wyboru | Dopełnianie odpowiedzi to marnowanie transferu |
 | I9 | Wszystkie `option_id` mają **tę samą długość znakową** | Krótsze identyfikatory są wygodniejsze |
 | I10 | Dziennik audytowy **nigdy** nie rejestruje faktu oddania konkretnego głosu | Audyt „powinien" logować wszystko |
+| I11 | `ballot`, `ballot_choice`, `token_usage`, `confirmation_code` są **`WITHOUT ROWID`**; baza w `journal_mode=DELETE` + `secure_delete=ON` (**nie WAL**); po zamknięciu głosowania `VACUUM` | WAL jest szybszy, `rowid` „nic nie kosztuje", VACUUM to zbędna praca |
+
+**I11 w skrócie:** ukryty `rowid` SQLite rośnie w kolejności wstawiania — N-ty wpis `token_usage`, N-ta karta i N-ty kod potwierdzenia należały do tego samego głosu, więc złożenie „po pozycji" odtwarzało token → treść głosu bez żadnej kolumny łączącej. Plik `-wal` trzyma każdą transakcję (token + karta naraz) w kolejności zapisu. Położenie rekordów na stronie pliku też odzwierciedla kolejność wstawiania, dopóki `VACUUM` nie przepisze pliku w porządku klucza.
 
 **Kontekst, który to uzasadnia:** system realizuje głosowanie tajne. Przy 30 osobach każdy znacznik czasu, każdy sekwencyjny identyfikator i każdy adres IP pozwala odtworzyć powiązanie „kto na kogo głosował" przez proste złożenie tabel lub logów. Tajność wynika ze struktury bazy, nie z obietnicy administratora.
 
@@ -69,7 +72,11 @@ Minimalny zestaw:
 [Fact] void WszystkieOpcjeMajaTeSamaDlugoscId()
 
 [Fact] void OdpowiedziPoGlosowaniuMajaTeSamaDlugosc()
-    // test integracyjny: oddaj głos na A i na B, porównaj Content-Length
+    // test integracyjny: oddaj głos na A, na B i pusty, porównaj Content-Length i nagłówki
+
+[Theory] void TabeleGlosuNieMajaUkrytegoRowid()                          // I11
+[Fact] void BazaNieUzywaWalIZerujeUsunieteDane()                          // I11
+[Fact] void PoZamknieciuFizycznyUkladPlikuNieZdradzaKolejnosciGlosow()    // I11, czyta bajty pliku
 ```
 
 Uruchamiaj `dotnet test` po każdym etapie. **Jeśli test niezmiennika padnie — zatrzymaj się i zgłoś, nie poprawiaj testu.**
@@ -128,21 +135,23 @@ Cokolwiek poza tą listą — **zapytaj przed dodaniem**.
     Program.cs                  ← komentarz o I5 przy konfiguracji logowania
     appsettings.json
     Data/
-        Db.cs                   ← fabryka połączeń, WAL
+        Db.cs                   ← fabryka połączeń, journal DELETE + secure_delete (I11), VACUUM
         Migrations/
             001_schema.sql      ← zasoby osadzone (EmbeddedResource)
-            002_....sql
+            002_setting.sql
+            003_without_rowid_option_kind.sql
         MigrationRunner.cs
     Domain/
-        Voting.cs, Option.cs, VotingType.cs, Threshold.cs
+        Voting.cs, Option.cs (+OptionKind), VotingType.cs, Threshold.cs
         VoteCounter.cs          ← czysta logika, bez I/O, w pełni testowalna
+        KartaGlosowania.cs      ← reguły karty: grupy (pytania), pusta = nieważna
     Services/
         TokenService.cs         ← generowanie, HMAC, weryfikacja
         BallotService.cs        ← ⚠ tu żyje transakcja z I1–I4
         AuditLog.cs             ← łańcuch hashy
         BackupService.cs        ← VACUUM INTO co 15 s
     Pages/
-        Vote/Index, Confirm, Done
+        Vote/Index, Done        ← potwierdzenie wyboru w przeglądarce, bez osobnego żądania (sekcja 10)
         Admin/Votings, Edit, Results
         Projector/Counter, Results
         Print/Tokens, Protocol
@@ -178,7 +187,7 @@ CREATE TABLE token_usage (
     voting_id   TEXT NOT NULL,
     token_id    TEXT NOT NULL,
     PRIMARY KEY (voting_id, token_id)  -- jedyna ochrona przed podwójnym głosem
-);
+) WITHOUT ROWID;                       -- I11
 -- CELOWO BRAK: znacznika czasu (I2), treści głosu
 
 -- ========== WYSPA TREŚCI ==========
@@ -188,14 +197,15 @@ CREATE TABLE token_usage (
 CREATE TABLE ballot (
     id          TEXT PRIMARY KEY,      -- UUID losowy, I3
     voting_id   TEXT NOT NULL
-);
+) WITHOUT ROWID;                       -- I11
 -- CELOWO BRAK: token_id, user_id, ip, user_agent, created_at (I1, I4)
 
 CREATE TABLE ballot_choice (
     ballot_id   TEXT NOT NULL,
     option_id   TEXT NOT NULL,         -- stała długość, I9
     PRIMARY KEY (ballot_id, option_id)
-);
+) WITHOUT ROWID;                       -- I11
+-- Karta bez żadnego ballot_choice = głos NIEWAŻNY (pusta karta).
 
 -- ========== KONFIGURACJA ==========
 
@@ -203,13 +213,11 @@ CREATE TABLE voting (
     id                      TEXT PRIMARY KEY,
     title                   TEXT NOT NULL,
     description             TEXT NULL,
-    type                    TEXT NOT NULL,  -- single_choice|multi_choice|resolution
+    type                    TEXT NOT NULL,  -- single_choice|multi_choice|resolution|person_list
     max_selections          INTEGER NOT NULL DEFAULT 1,
-    allow_empty             INTEGER NOT NULL DEFAULT 0,
     threshold               TEXT NOT NULL,  -- simple|absolute|two_thirds|custom
     threshold_percent       REAL NULL,
     threshold_base          TEXT NOT NULL,  -- valid_votes|all_cast|eligible
-    abstain_counts_in_base  INTEGER NOT NULL DEFAULT 0,
     status                  TEXT NOT NULL,  -- draft|open|closed|published
     eligible_count          INTEGER NULL    -- snapshot przy otwarciu
 );
@@ -218,13 +226,15 @@ CREATE TABLE option (
     id          TEXT PRIMARY KEY,      -- stała długość, I9
     voting_id   TEXT NOT NULL,
     label       TEXT NOT NULL,
-    sort_order  INTEGER NOT NULL
+    sort_order  INTEGER NOT NULL,
+    kind        TEXT NOT NULL DEFAULT 'choice'  -- choice|for|against|abstain (rola w liczeniu)
 );
 
 CREATE TABLE confirmation_code (
     voting_id   TEXT NOT NULL,
-    code        TEXT NOT NULL          -- 8 znaków, publikowany po zamknięciu
-);
+    code        TEXT NOT NULL,         -- 8 znaków, publikowany po zamknięciu
+    PRIMARY KEY (voting_id, code)
+) WITHOUT ROWID;                       -- I11
 -- Dowodzi obecności głosu w puli, NIE jego treści.
 -- Nie ma powiązania z ballot.id ani z tokenem.
 
@@ -232,7 +242,7 @@ CREATE TABLE confirmation_code (
 
 CREATE TABLE audit_log (
     id          INTEGER PRIMARY KEY,   -- tu autoinkrement jest OK (nie dotyka głosów)
-    event_type  TEXT NOT NULL,         -- voting_created|opened|closed|published|reserve_activated
+    event_type  TEXT NOT NULL,         -- voting_created|opened|closed|published|reserve_activated|token_revoked|all_tokens_revoked
     payload     TEXT NOT NULL,
     occurred_at TEXT NOT NULL,         -- tu znacznik czasu jest OK i potrzebny
     prev_hash   TEXT NOT NULL,
@@ -244,9 +254,10 @@ CREATE TABLE audit_log (
 **Kluczowa ścieżka — `BallotService.CastVote`:**
 
 ```
-1. Sprawdź, czy voting.status = 'open'
-2. W JEDNEJ transakcji:
-   a. INSERT INTO token_usage (voting_id, token_id)   ← rzuci przy dublu
+1. Oceń kartę (KartaGlosowania.Ocen): sprzeczna -> odrzuć; pusta -> przyjmij jako nieważną
+2. W JEDNEJ transakcji (BEGIN IMMEDIATE):
+   a. INSERT INTO token_usage ... WHERE głosowanie 'open' AND token nieanulowany
+                                                       ← rzuci przy dublu; 0 wierszy = zamknięte/anulowany
    b. INSERT INTO ballot (id = nowy UUID, voting_id)
    c. INSERT INTO ballot_choice (...)
    d. INSERT INTO confirmation_code (voting_id, code)
@@ -267,7 +278,15 @@ Punkt (a) musi być pierwszy — jeśli rzuci naruszeniem klucza, transakcja si�
 - wstrzymujący wliczani do podstawy: tak / nie
 - przypadki brzegowe: remis, zero głosów, wszystkie wstrzymujące, głos pusty
 
-Uchwała „za/przeciw/wstrzymuję się" to `single_choice` z trzema autogenerowanymi opcjami — **jeden silnik dla wszystkich typów, bez rozgałęzień na typ w kodzie liczącym**.
+Uchwała „za/przeciw/wstrzymuję się" to `single_choice` z trzema autogenerowanymi opcjami — **jeden silnik dla wszystkich typów, bez rozgałęzień na typ w kodzie liczącym**. Silnik rozróżnia tylko rolę opcji (`option.kind`) i pytanie (grupę — przy liście osób jedna osoba = jedno pytanie).
+
+**Definicje z Ordynacji Wyborczej FANS** (źródło prawdy, cytaty w `Domain/Threshold.cs`):
+- **zwykła większość** — „za" > „przeciw", **bez** uwzględnienia wstrzymujących się ⇒ `za > ½·(ważne − wstrzymujące)`; zawsze od głosów ważnych
+- **bezwzględna większość** — „za" > „przeciw" + wstrzymujące ⇒ `za > ½·podstawa`
+- **kwalifikowana** — wyższa niż bezwzględna (2/3 albo własny procent z przedziału (50, 100)) ⇒ `za > p·podstawa`
+- **pusta karta = głos nieważny** — przyjmowana, liczona w oddanych, nie w ważnych
+- nierówność zawsze ścisła (`>`); dla progu kwalifikowanego dokładnie 2/3 **nie** przechodzi — ustalone z operatorem
+- **wybory do organu** (`seat_election` — Prezydium, Komisja Rewizyjna, …) — karta jak lista osób z domyślnie zaznaczonym „wstrzymuję się”, liczba mandatów N wpisywana przy tworzeniu (`max_selections`; Prezydium 4, Komisja Rewizyjna 3) i „za” najwyżej przy N osobach (0–N); do rankingu wchodzą **tylko kandydaci ze zwykłą większością** (za > przeciw), wśród nich kolejność wg liczby głosów „za”; remis na granicy mandatów → osoby oznaczone „remis”, nikt z nich nie dostaje mandatu, dodatkowe głosowanie admin tworzy ręcznie jako nowe — ustalone z operatorem
 
 To jedyne miejsce w projekcie, gdzie błąd jest cichy i katastrofalny (zły wynik wyborów, nikt nie zauważy). Testy przed implementacją.
 
@@ -287,7 +306,9 @@ builder.Services.AddDataProtection()
 
 **Rate limiting.** PIN to 4 cyfry = 10 000 kombinacji. `AddRateLimiter`, partycja per `token_id`, 5 prób/minutę, blokada po 10.
 
-**SQLite:** tryb WAL, `VACUUM INTO` co 15 s na drugi nośnik (atomowy snapshot bez zatrzymywania aplikacji).
+**SQLite:** `journal_mode=DELETE` + `secure_delete=ON` (**nie WAL** — I11), `VACUUM` po zamknięciu każdego głosowania, `VACUUM INTO` co 15 s na drugi nośnik (atomowy snapshot bez zatrzymywania aplikacji; zapis do `.tmp`, potem podmiana).
+
+**Panel administratora i `/Print/*`** — tylko z samego serwera (pętla zwrotna albo własny adres serwera), z WiFi 404. Przełącznik: `Admin:TylkoZTegoKomputera`.
 
 **Losowość:** wyłącznie `RandomNumberGenerator`, nigdy `Random`.
 

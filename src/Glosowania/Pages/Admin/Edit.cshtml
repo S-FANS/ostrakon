@@ -13,46 +13,48 @@
 
 <form method="post">
     <label for="Title">Tytuł</label>
-    <input type="text" id="Title" name="Title" value="@Model.Title" />
+    <input type="text" asp-for="Title" />
 
     <label for="Description">Opis (opcjonalnie)</label>
-    <input type="text" id="Description" name="Description" value="@Model.Description" />
+    <input type="text" asp-for="Description" />
 
     <label for="Type">Typ</label>
-    <select id="Type" name="Type">
-        <option value="single_choice">Jednokrotny wybór</option>
-        <option value="multi_choice">Wielokrotny wybór</option>
+    <select asp-for="Type">
         <option value="resolution">Uchwała (za / przeciw / wstrzymuję się)</option>
         <option value="person_list">Lista osób (za / przeciw / wstrzymuję się dla każdej)</option>
+        <option value="seat_election">Wybory do organu — Prezydium, Komisja Rewizyjna… (spośród osób ze zwykłą większością mandaty dostają te z największą liczbą głosów „za”)</option>
+        <option value="single_choice">Jednokrotny wybór spośród opcji</option>
+        <option value="multi_choice">Wielokrotny wybór spośród opcji</option>
     </select>
 
-    <label for="MaxSelections">Maksymalna liczba wyborów na karcie (nieużywane dla listy osób)</label>
-    <input type="number" id="MaxSelections" name="MaxSelections" min="1" value="@Model.MaxSelections" />
+    <label for="OptionLabels">Opcje — jedna na linię. Uchwała: pole pomijane (opcje powstają same).
+        Lista osób i wybory do organu: jedna osoba na linię. Wybór: minimum dwie opcje.</label>
+    <textarea asp-for="OptionLabels" rows="6"></textarea>
 
-    <label><input type="checkbox" name="AllowEmpty" value="true" /> Dopuszczaj pustą kartę (nieużywane dla listy osób — tam wstrzymanie się jest zawsze jawnym wyborem)</label>
+    <label><input type="checkbox" asp-for="ZOpcjaWstrzymujeSie" /> Dodaj opcję „Wstrzymuję się” (tylko jednokrotny / wielokrotny wybór)</label>
 
-    <label for="Threshold">Próg</label>
-    <select id="Threshold" name="Threshold">
-        <option value="simple">Zwykła większość</option>
-        <option value="absolute">Bezwzględna większość</option>
-        <option value="two_thirds">Większość 2/3</option>
-        <option value="custom">Własny procent</option>
+    <label for="MaxSelections">Wielokrotny wybór: ile opcji można zaznaczyć. Wybory do organu: liczba mandatów (np. Prezydium 4, Komisja Rewizyjna 3) — tyle razy można zaznaczyć „za”</label>
+    <input type="number" asp-for="MaxSelections" min="1" />
+
+    <label for="Threshold">Wymagana większość (wg Ordynacji Wyborczej FANS; w wyborach do organu zawsze zwykła, potem ranking)</label>
+    <select asp-for="Threshold">
+        <option value="simple">Zwykła — „za” więcej niż „przeciw”, wstrzymujący się nie liczą się</option>
+        <option value="absolute">Bezwzględna — „za” więcej niż „przeciw” + wstrzymujący się razem</option>
+        <option value="two_thirds">Kwalifikowana 2/3 — „za” więcej niż 2/3 głosów</option>
+        <option value="custom">Kwalifikowana — własny procent</option>
     </select>
 
-    <label for="ThresholdPercent">Własny procent (tylko dla progu "własny")</label>
-    <input type="number" id="ThresholdPercent" name="ThresholdPercent" min="1" max="100" step="0.1" value="@Model.ThresholdPercent" />
+    <label for="ThresholdPercent">Własny procent (tylko dla progu „własny procent”; więcej niż 50, mniej niż 100)</label>
+    <input type="number" asp-for="ThresholdPercent" min="50.1" max="99.9" step="0.1" />
 
-    <label for="ThresholdBase">Podstawa</label>
-    <select id="ThresholdBase" name="ThresholdBase">
-        <option value="valid_votes">Głosy ważne</option>
-        <option value="all_cast">Wszystkie oddane</option>
-        <option value="eligible">Liczba uprawnionych</option>
+    <label for="ThresholdBase">Od czego liczona większość bezwzględna / kwalifikowana</label>
+    <select asp-for="ThresholdBase">
+        <option value="valid_votes">Głosy ważne (zwykle właściwe; jedyna możliwość przy większości zwykłej)</option>
+        <option value="all_cast">Wszystkie oddane karty, łącznie z nieważnymi</option>
+        <option value="eligible">Liczba uprawnionych (np. statutowy skład)</option>
     </select>
 
-    <label><input type="checkbox" name="AbstainCountsInBase" value="true" /> Wstrzymujący liczą się do podstawy</label>
-
-    <label for="OptionLabels">Opcje (jedna na linię, minimum dwie) — dla listy osób: jedna osoba na linię, dla każdej powstaną automatycznie trzy opcje (Za / Przeciw / Wstrzymuję się)</label>
-    <textarea id="OptionLabels" name="OptionLabels" rows="6">@Model.OptionLabels</textarea>
+    <p>Karta bez żadnego zaznaczenia jest zawsze przyjmowana i liczona jako głos <strong>nieważny</strong>.</p>
 
     <button type="submit">Utwórz</button>
 </form>

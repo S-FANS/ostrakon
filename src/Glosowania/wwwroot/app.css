@@ -3,7 +3,7 @@
 :root {
     --kolor-tekst: #1a1a1a;
     --kolor-tlo: #ffffff;
-    --kolor-akcent: #1b4d3e;
+    --kolor-akcent: #052D73;
     --kolor-akcent-tekst: #ffffff;
     --kolor-obramowanie: #c9c9c9;
     --kolor-blad: #8a1f11;
@@ -205,6 +205,22 @@ ul.kody {
     font-family: ui-monospace, Consolas, monospace;
     font-size: 1.2rem;
     font-weight: 700;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+/* Kolumna na kolor, szerzej niż main — wszystkie kody na jednym ekranie rzutnika. */
+.kody-kolumny {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+    gap: 0 1.5rem;
+    margin-inline: calc(50% - min(50vw - var(--odstep), 32rem));
+}
+
+.kody-kolumny h3 {
+    margin: 0 0 0.25rem 0;
+    font-size: 1rem;
 }
 
 .stopka-krok {

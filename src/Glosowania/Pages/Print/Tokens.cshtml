@@ -16,6 +16,8 @@
     }
     .karta .token { font-size: 1.3rem; font-weight: 700; letter-spacing: 0.05em; margin-top: 0.5rem; }
     .karta svg { width: 6rem; height: 6rem; }
+    .karta .adres { font-size: 0.9rem; margin: 0; }
+    .karta .wifi { font-size: 0.9rem; margin: 0.4rem 0 0; text-align: left; display: inline-block; }
     @@media print {
         .karty { grid-template-columns: repeat(3, 1fr); }
     }
@@ -25,7 +27,9 @@
     <h1>Wydruk kartek z tokenami</h1>
     <p>Generuje nową pulę tokenów do głosowania. Surowa wartość każdego tokenu pojawia się
        tylko raz, na tej stronie — po opuszczeniu jej nie da się jej odzyskać.</p>
-    <form method="post" class="generator">
+    @await Html.PartialAsync("_StanPuli", Model.Pula)
+    <form method="post" class="generator" onsubmit="this.querySelector('button').disabled = true">
+        <input type="hidden" name="idFormularza" value="@Model.IdFormularza" />
         <label for="liczbaTokenow">Liczba tokenów do wygenerowania</label>
         <input type="number" id="liczbaTokenow" name="liczbaTokenow" min="1" max="500" value="35" />
         <label for="typ">Typ puli</label>
@@ -51,8 +55,13 @@
         @foreach (var karta in Model.WygenerowaneKarty)
         {
             <div class="karta">
-                @Html.Raw(karta.QrSvg)
+                @Html.Raw(Model.QrSvg)
+                <p class="adres">@Model.AdresStrony.Replace("https://", "")</p>
                 <div class="token">@karta.RawToken</div>
+                @if (!string.IsNullOrEmpty(Model.WifiNazwa))
+                {
+                    <p class="wifi">WiFi: <strong>@Model.WifiNazwa</strong><br />Hasło: <strong>@Model.WifiHaslo</strong></p>
+                }
             </div>
         }
     </div>

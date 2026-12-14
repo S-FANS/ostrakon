@@ -4,8 +4,13 @@ using Glosowania.Domain;
 
 namespace Glosowania.Services;
 
+// ValidBallotsCast — karty z co najmniej jednym zaznaczeniem. Pusta karta to głos
+// NIEWAŻNY: jest w TotalBallotsCast, nie ma jej w ValidBallotsCast.
 public sealed record VotingResults(
-    Voting Voting, List<Option> Options, VoteCounterResult Wynik, int TotalBallotsCast, int NonEmptyBallotsCast);
+    Voting Voting, List<Option> Options, VoteCounterResult Wynik, int TotalBallotsCast, int ValidBallotsCast)
+{
+    public int InvalidBallotsCast => TotalBallotsCast - ValidBallotsCast;
+}
 
 // Wyniki są dostępne dopiero po zamknięciu głosowania (I6) — ta usługa sama tego pilnuje
 // (nie tylko strony, które ją wywołują), więc nie da się przypadkiem policzyć i pokazać
@@ -50,7 +55,8 @@ public sealed class ResultsService(Db db, VotingService votingService)
             """, new { votingId })
             .ToDictionary(g => g.OptionId, g => (int)g.Ile);
 
-        var niepusteKarty = connection.Query<string>(
+        // Karta ważna = ma co najmniej jedno zaznaczenie (pusta = nieważna, KartaGlosowania).
+        var wazneKarty = connection.Query<string>(
             """
             SELECT DISTINCT bc.ballot_id
             FROM ballot_choice bc
@@ -60,13 +66,15 @@ public sealed class ResultsService(Db db, VotingService votingService)
             """, new { votingId }).ToHashSet();
 
         var wejscie = new VoteCounterInput(
-            voting.Threshold, voting.ThresholdPercent, voting.ThresholdBase, voting.AbstainCountsInBase,
-            voting.EligibleCount ?? 0, idKart.Count, niepusteKarty.Count,
-            options.Select(o => new OptionVotes(o.Id, glosyPerOpcja.GetValueOrDefault(o.Id, 0))).ToList());
+            voting.Threshold, voting.ThresholdPercent, voting.ThresholdBase,
+            voting.EligibleCount ?? 0, idKart.Count, wazneKarty.Count,
+            options.Select((o, i) => new OptionVotes(
+                o.Id, glosyPerOpcja.GetValueOrDefault(o.Id, 0), o.Kind, KartaGlosowania.Grupa(voting.Type, i))).ToList(),
+            SeatElection.SeatsFor(voting));
 
         var wynik = VoteCounter.Policz(wejscie);
 
-        return new VotingResults(voting, options, wynik, idKart.Count, niepusteKarty.Count);
+        return new VotingResults(voting, options, wynik, idKart.Count, wazneKarty.Count);
     }
 
     public List<string>? KodyPotwierdzen(string votingId)

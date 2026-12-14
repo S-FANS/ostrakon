@@ -11,6 +11,8 @@ namespace Glosowania.Tests;
 // i na B, porównaj Content-Length". Prawdziwy test integracyjny przez HTTP
 // (WebApplicationFactory), bo to jedyny sposób sprawdzić to, co faktycznie widziałby
 // ktoś podsłuchujący zaszyfrowany ruch — długość odpowiedzi, nie jej treść.
+// Porównujemy też głos pusty (nieważny) i długość nagłówków, które niosą kod
+// potwierdzenia (Location, Set-Cookie z TempData).
 public sealed class VoteResponseLengthTests : IClassFixture<GlosowaniaTestFactory>
 {
     private readonly GlosowaniaTestFactory _factory;
@@ -28,61 +30,31 @@ public sealed class VoteResponseLengthTests : IClassFixture<GlosowaniaTestFactor
         var tokenService = scope.ServiceProvider.GetRequiredService<TokenService>();
 
         var votingId = votingService.CreateDraft(
-            "Test I8", null, VotingType.SingleChoice, 1, false,
-            Threshold.Simple, null, ThresholdBase.ValidVotes, false, ["Za", "Przeciw"]);
+            "Test I8", null, VotingType.Resolution, 1,
+            Threshold.Simple, null, ThresholdBase.ValidVotes, []);
         votingService.Open(votingId);
         var opcje = votingService.Get(votingId)!.Value.Options;
 
-        var tokenA = tokenService.GenerateTokenPool(1)[0];
-        var tokenB = tokenService.GenerateTokenPool(1)[0];
+        // Za, Wstrzymuję się (najdłuższa etykieta) i karta pusta.
+        List<(string Klucz, string Wartosc)[]> warianty =
+        [
+            [("Wybor", opcje[0].Id)],
+            [("Wybor", opcje[2].Id)],
+            []
+        ];
 
-        using var klientA = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-        using var klientB = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var odpowiedzi = new List<HttpResponseMessage>();
+        foreach (var wybor in warianty)
+        {
+            var token = tokenService.GenerateTokenPool(1)[0];
+            using var klient = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+            await GlosowanieHttp.ZalogujAsync(klient, token.RawToken);
+            odpowiedzi.Add(await GlosowanieHttp.ZaglosujAsync(klient, votingId, wybor));
+        }
 
-        var odpowiedzA = await ZaglosujPrzezHttp(klientA, tokenA.RawToken, votingId, opcje[0].Id);
-        var odpowiedzB = await ZaglosujPrzezHttp(klientB, tokenB.RawToken, votingId, opcje[1].Id);
-
-        Assert.Equal(HttpStatusCode.Redirect, odpowiedzA.StatusCode);
-        Assert.Equal(HttpStatusCode.Redirect, odpowiedzB.StatusCode);
-
-        Assert.Equal(odpowiedzA.Content.Headers.ContentLength, odpowiedzB.Content.Headers.ContentLength);
-        Assert.Equal(odpowiedzA.Headers.Location!.ToString().Length, odpowiedzB.Headers.Location!.ToString().Length);
-    }
-
-    private static async Task<HttpResponseMessage> ZaglosujPrzezHttp(
-        HttpClient klient, string rawToken, string votingId, string optionId)
-    {
-        // 1. Logowanie tokenem (pierwsze użycie -> od razu ustawiamy PIN).
-        var strona = await klient.GetAsync("/Index");
-        var csrf1 = WyciagnijCsrf(await strona.Content.ReadAsStringAsync());
-        var poSzukaniu = await klient.PostAsync("/Index?handler=Szukaj",
-            Formularz(("Token", rawToken), ("__RequestVerificationToken", csrf1)));
-        var csrf2 = WyciagnijCsrf(await poSzukaniu.Content.ReadAsStringAsync());
-        await klient.PostAsync("/Index?handler=UstawPin", Formularz(
-            ("Token", rawToken), ("Pin", "1234"), ("PinPotwierdzenie", "1234"),
-            ("__RequestVerificationToken", csrf2)));
-
-        // 2. Karta do głosowania — świeży antiforgery token do kroku potwierdzenia.
-        var karta = await klient.GetAsync($"/Vote/Index?votingId={votingId}");
-        var csrf3 = WyciagnijCsrf(await karta.Content.ReadAsStringAsync());
-
-        var potwierdzenie = await klient.PostAsync("/Vote/Confirm", Formularz(
-            ("VotingId", votingId), ("Wybor", optionId), ("__RequestVerificationToken", csrf3)));
-        var csrf4 = WyciagnijCsrf(await potwierdzenie.Content.ReadAsStringAsync());
-
-        // 3. Faktyczne oddanie głosu — TO jest żądanie, które porównujemy.
-        return await klient.PostAsync("/Vote/Confirm?handler=Potwierdz", Formularz(
-            ("VotingId", votingId), ("Wybor", optionId), ("__RequestVerificationToken", csrf4)));
-    }
-
-    private static FormUrlEncodedContent Formularz(params (string Klucz, string Wartosc)[] pola) =>
-        new(pola.Select(p => new KeyValuePair<string, string>(p.Klucz, p.Wartosc)));
-
-    private static string WyciagnijCsrf(string html)
-    {
-        const string znacznik = "name=\"__RequestVerificationToken\" type=\"hidden\" value=\"";
-        var start = html.IndexOf(znacznik, StringComparison.Ordinal) + znacznik.Length;
-        var koniec = html.IndexOf('"', start);
-        return html[start..koniec];
+        Assert.All(odpowiedzi, o => Assert.Equal(HttpStatusCode.Redirect, o.StatusCode));
+        Assert.Single(odpowiedzi.Select(o => o.Content.Headers.ContentLength).Distinct());
+        Assert.Single(odpowiedzi.Select(o => o.Headers.Location!.ToString()).Distinct());
+        Assert.Single(odpowiedzi.Select(o => string.Join("\n", o.Headers.GetValues("Set-Cookie")).Length).Distinct());
     }
 }

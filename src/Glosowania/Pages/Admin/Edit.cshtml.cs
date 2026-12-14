@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace Glosowania.Pages.Admin;
 
 // Zabezpieczone konwencją AuthorizeFolder("/Admin", "Admin") w Program.cs.
+// Generowanie opcji i walidacja konfiguracji żyją w VotingService.CreateDraft —
+// ta strona tylko przekazuje formularz i pokazuje komunikat błędu.
 public class EditModel(VotingService votingService) : PageModel
 {
     [BindProperty]
@@ -15,13 +17,10 @@ public class EditModel(VotingService votingService) : PageModel
     public string? Description { get; set; }
 
     [BindProperty]
-    public string Type { get; set; } = "single_choice";
+    public string Type { get; set; } = "resolution";
 
     [BindProperty]
     public int MaxSelections { get; set; } = 1;
-
-    [BindProperty]
-    public bool AllowEmpty { get; set; }
 
     [BindProperty]
     public string Threshold { get; set; } = "simple";
@@ -33,10 +32,10 @@ public class EditModel(VotingService votingService) : PageModel
     public string ThresholdBase { get; set; } = "valid_votes";
 
     [BindProperty]
-    public bool AbstainCountsInBase { get; set; }
+    public bool ZOpcjaWstrzymujeSie { get; set; }
 
     [BindProperty]
-    public string OptionLabels { get; set; } = "Za\nPrzeciw\nWstrzymuję się";
+    public string OptionLabels { get; set; } = "";
 
     public string? Blad { get; private set; }
 
@@ -46,57 +45,24 @@ public class EditModel(VotingService votingService) : PageModel
 
     public IActionResult OnPost()
     {
-        var linie = OptionLabels
-            .Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-            .ToList();
-
-        if (string.IsNullOrWhiteSpace(Title))
-        {
-            Blad = "Podaj tytuł głosowania.";
-            return Page();
-        }
-
-        var typ = EnumMapping.ParseVotingType(Type);
-        var jestListaOsob = typ == VotingType.PersonList;
-
-        if (jestListaOsob && linie.Count < 1)
-        {
-            Blad = "Podaj co najmniej jedną osobę (po jednej na linię).";
-            return Page();
-        }
-        if (!jestListaOsob && linie.Count < 2)
-        {
-            Blad = "Podaj co najmniej dwie opcje (po jednej na linię).";
-            return Page();
-        }
-
-        // Lista osób: każda linia to nazwisko, z którego generujemy TRZY opcje
-        // (Za/Przeciw/Wstrzymuję się) — patrz komentarz przy VotingType.PersonList.
-        // "Wstrzymuję się" jest zawsze jawnym wyborem, więc pusta karta tu nie ma
-        // sensu (AllowEmpty wymuszone na false), a MaxSelections = liczba osób,
-        // bo dokładnie tyle zaznaczeń ma docelowo mieć kompletna karta.
-        var etykiety = jestListaOsob
-            ? linie.SelectMany(kandydat => Enumerable.Range(0, PersonListOptions.Captions.Length)
-                .Select(i => PersonListOptions.BudujEtykiete(kandydat, i))).ToList()
-            : linie;
-        var maxSelections = jestListaOsob ? linie.Count : MaxSelections;
-        var allowEmpty = jestListaOsob ? false : AllowEmpty;
+        // Model binding zamienia puste pole formularza na null (ConvertEmptyStringToNull),
+        // nadpisując domyślne "". Przy uchwale pole opcji jest puste i pomijane.
+        var wpisy = (OptionLabels ?? "").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
         try
         {
             votingService.CreateDraft(
-                Title.Trim(),
+                (Title ?? "").Trim(),
                 string.IsNullOrWhiteSpace(Description) ? null : Description.Trim(),
-                typ,
-                maxSelections,
-                allowEmpty,
+                EnumMapping.ParseVotingType(Type),
+                MaxSelections,
                 EnumMapping.ParseThreshold(Threshold),
                 ThresholdPercent,
                 EnumMapping.ParseThresholdBase(ThresholdBase),
-                AbstainCountsInBase,
-                etykiety);
+                wpisy,
+                ZOpcjaWstrzymujeSie);
         }
-        catch (ArgumentException ex)
+        catch (ArgumentException ex) // także ArgumentOutOfRangeException z Parse* przy spreparowanym formularzu
         {
             Blad = ex.Message;
             return Page();

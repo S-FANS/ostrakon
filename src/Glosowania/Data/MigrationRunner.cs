@@ -23,10 +23,12 @@ public static partial class MigrationRunner
             .OrderBy(m => m.Number)
             .ToList();
 
+        var zastosowano = false;
         foreach (var migration in migrations)
         {
             if (migration.Number <= currentVersion)
                 continue;
+            zastosowano = true;
 
             using var transaction = connection.BeginTransaction();
 
@@ -46,6 +48,17 @@ public static partial class MigrationRunner
             }
 
             transaction.Commit();
+        }
+
+        // Migracje przebudowujące tabele (np. 003: usunięcie ukrytego rowid) zostawiają
+        // stare strony w pliku. VACUUM przepisuje plik od zera — bez tego pozostałości
+        // starego układu (z kolejnością wstawiania) dałoby się odczytać z surowego pliku.
+        // Poza transakcją, bo VACUUM w transakcji nie działa.
+        if (zastosowano)
+        {
+            using var vacuum = connection.CreateCommand();
+            vacuum.CommandText = "VACUUM;";
+            vacuum.ExecuteNonQuery();
         }
     }
 

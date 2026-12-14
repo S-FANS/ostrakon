@@ -17,7 +17,7 @@
         <a asp-page="/Admin/Votings" class="@(Aktywna("/Admin/Votings") ? "aktywny" : "")">Głosowania</a>
         <a asp-page="/Admin/Edit" class="@(Aktywna("/Admin/Edit") ? "aktywny" : "")">+ Nowe głosowanie</a>
         <a asp-page="/Print/Tokens" class="@(Aktywna("/Print/Tokens") ? "aktywny" : "")">Wydruk tokenów</a>
-        <a asp-page="/Admin/Tokens" class="@(Aktywna("/Admin/Tokens") ? "aktywny" : "")">Token rezerwowy</a>
+        <a asp-page="/Admin/Tokens" class="@(Aktywna("/Admin/Tokens") ? "aktywny" : "")">Tokeny</a>
         <a asp-page="/Admin/Settings" class="@(Aktywna("/Admin/Settings") ? "aktywny" : "")">Ustawienia zjazdu</a>
         <form method="post" asp-page="/Admin/Login" asp-page-handler="Wyloguj">
             <button type="submit">Wyloguj</button>

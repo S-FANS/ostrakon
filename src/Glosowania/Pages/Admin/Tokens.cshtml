@@ -1,19 +1,47 @@
 @page
 @model TokensModel
 @{
-    ViewData["Title"] = "Aktywacja tokenu rezerwowego";
+    ViewData["Title"] = "Tokeny";
 }
 
-<h1>Aktywacja tokenu rezerwowego</h1>
-<p>Wpisz token z zapasowej kartki wydawanej osobie, która zgubiła lub uszkodziła swoją.</p>
+<h1>Tokeny</h1>
 
 @if (Model.Komunikat is not null)
 {
     <div class="komunikat @(Model.Sukces ? "uwaga" : "blad")">@Model.Komunikat</div>
 }
 
-<form method="post">
-    <label for="RawToken">Token</label>
-    <input type="text" id="RawToken" name="RawToken" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX" autofocus />
+@await Html.PartialAsync("_StanPuli", Model.Pula)
+
+<h2>Aktywacja tokenu rezerwowego</h2>
+<p>Wpisz token z zapasowej kartki wydawanej osobie, która zgubiła lub uszkodziła swoją.</p>
+<form method="post" asp-page-handler="Aktywuj">
+    <label for="RawTokenRezerwa">Token</label>
+    <input type="text" id="RawTokenRezerwa" name="RawToken" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX" />
     <button type="submit">Aktywuj</button>
+</form>
+
+<h2>Anulowanie jednego tokenu</h2>
+<p>Np. niewydana kartka z nadwyżki puli albo kartka wydrukowana przez pomyłkę.
+   Anulowanym tokenem nie da się zalogować ani zagłosować. Głosy już nim oddane
+   zostają (są anonimowe). Liczba uprawnionych w <strong>już otwartym</strong>
+   głosowaniu się nie zmienia.</p>
+<form method="post" asp-page-handler="Anuluj">
+    <label for="RawTokenAnuluj">Token z kartki</label>
+    <input type="text" id="RawTokenAnuluj" name="RawToken" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX" />
+    <label for="PotwierdzenieAnuluj">Aby potwierdzić, wpisz słowo <strong>@TokensModel.SlowoAnuluj</strong></label>
+    <input type="text" id="PotwierdzenieAnuluj" name="Potwierdzenie" autocomplete="off" />
+    <button type="submit" class="drugorzedny">Anuluj ten token</button>
+</form>
+
+<h2>Anulowanie wszystkich tokenów</h2>
+<p>Unieważnia <strong>całą pulę</strong> (@Model.DoAnulowania tokenów, łącznie z rezerwowymi) —
+   np. po pomyłce przy generowaniu przed zjazdem. Potem trzeba wygenerować i wydrukować
+   nową pulę. Niedostępne, gdy trwa głosowanie.</p>
+<form method="post" asp-page-handler="AnulujWszystkie">
+    <label for="PotwierdzenieWszystkie">Wpisz <strong>@TokensModel.SlowoAnulujWszystkie</strong></label>
+    <input type="text" id="PotwierdzenieWszystkie" name="Potwierdzenie" autocomplete="off" />
+    <label for="PotwierdzonaLiczba">Wpisz liczbę tokenów, które zostaną anulowane</label>
+    <input type="number" id="PotwierdzonaLiczba" name="PotwierdzonaLiczba" autocomplete="off" />
+    <button type="submit" class="drugorzedny">Anuluj wszystkie tokeny</button>
 </form>

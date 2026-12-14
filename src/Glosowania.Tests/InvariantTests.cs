@@ -157,6 +157,92 @@ public sealed class InvariantTests : IDisposable
         return Path.GetFullPath(Path.Combine(katalog, "..", "Glosowania", "Services", nazwaPliku));
     }
 
+    // I11 — tabele, do których CastVote pisze w jednej transakcji, nie mają ukrytego,
+    // rosnącego 'rowid'. Z nim "N-ty wpis token_usage" + "N-ta karta" + "N-ty kod"
+    // odtwarzało powiązanie token -> treść głosu, mimo braku kolumny łączącej (I4).
+    [Theory]
+    [InlineData("token_usage")]
+    [InlineData("ballot")]
+    [InlineData("ballot_choice")]
+    [InlineData("confirmation_code")]
+    public void TabeleGlosuNieMajaUkrytegoRowid(string tabela)
+    {
+        var blad = Assert.Throws<SqliteException>(() => _connection.Query($"SELECT rowid FROM {tabela}"));
+        Assert.Contains("rowid", blad.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact] // I11 — dziennik WAL trzymałby kolejne transakcje (token + karta) w kolejności zapisu
+    public void BazaNieUzywaWalIZerujeUsunieteDane()
+    {
+        using var testDb = new TestDb();
+        using var connection = testDb.Db.OpenConnection();
+
+        Assert.Equal("delete", connection.QuerySingle<string>("PRAGMA journal_mode"), ignoreCase: true);
+        Assert.Equal(1, connection.QuerySingle<int>("PRAGMA secure_delete"));
+    }
+
+    // I11 — po zamknięciu głosowania surowy plik bazy nie zdradza kolejności głosowania.
+    // SQLite zapisuje rekordy na stronie w kolejności wstawiania; po VACUUM (Close) — w
+    // kolejności klucza. Sprawdzamy to na bajtach pliku: pozycje kodów potwierdzeń
+    // i token_id muszą być uporządkowane wg WARTOŚCI (klucza), nie wg kolejności głosów.
+    // Przypadkowa zgodność kolejności głosów z porządkiem 12 losowych kluczy: 2/12! ≈ 4e-9.
+    [Fact]
+    public void PoZamknieciuFizycznyUkladPlikuNieZdradzaKolejnosciGlosow()
+    {
+        using var testDb = new TestDb();
+        var votingService = new VotingService(testDb.Db, testDb.AuditLog);
+        var ballotService = new BallotService(testDb.Db);
+        var votingId = votingService.CreateDraft(
+            "Kolejność", null, VotingType.Resolution, 1, Threshold.Simple, null, ThresholdBase.ValidVotes, []);
+        votingService.Open(votingId);
+        var za = votingService.Get(votingId)!.Value.Options[0].Id;
+
+        var tokenyWKolejnosci = new List<string>();
+        var kodyWKolejnosci = new List<string>();
+        for (var i = 0; i < 12; i++)
+        {
+            var token = testDb.NowyToken();
+            tokenyWKolejnosci.Add(token);
+            kodyWKolejnosci.Add(ballotService.CastVote(votingId, token, [za]).ConfirmationCode!);
+        }
+        votingService.Close(votingId);
+        SqliteConnection.ClearAllPools();
+
+        var plik = File.ReadAllBytes(Path.Combine(testDb.KeysDir, "test.db"));
+
+        AssertUlozoneWgKlucza(plik, votingId, kodyWKolejnosci, "confirmation_code");
+        AssertUlozoneWgKlucza(plik, votingId, tokenyWKolejnosci, "token_usage");
+    }
+
+    // Rekord (voting_id, wartość) jest zapisany w pliku jako dwa teksty jeden za drugim,
+    // więc wzorzec "voting_id + wartość" trafia wyłącznie w wiersz sprawdzanej tabeli
+    // (token_id występuje też w tabeli 'token', ale bez voting_id przed nim).
+    // Dokładnie jedno wystąpienie = brak starych kopii rekordu w wolnych stronach.
+    private static void AssertUlozoneWgKlucza(byte[] plik, string votingId, List<string> wartosciWKolejnosciGlosow, string tabela)
+    {
+        var pozycje = wartosciWKolejnosciGlosow.ToDictionary(w => w, w =>
+        {
+            var znalezione = Wystapienia(plik, System.Text.Encoding.ASCII.GetBytes(votingId + w)).ToList();
+            Assert.Single(znalezione);
+            return znalezione[0];
+        });
+
+        var wgPozycji = pozycje.OrderBy(p => p.Value).Select(p => p.Key).ToList();
+        var wgKlucza = wartosciWKolejnosciGlosow.Order(StringComparer.Ordinal).ToList();
+
+        Assert.True(wgPozycji.SequenceEqual(wgKlucza) || wgPozycji.SequenceEqual(Enumerable.Reverse(wgKlucza)),
+            $"Rekordy {tabela} w pliku bazy nie są ułożone wg klucza — plik może zdradzać kolejność głosowania.");
+    }
+
+    private static IEnumerable<int> Wystapienia(byte[] plik, byte[] wzorzec)
+    {
+        for (var i = 0; i <= plik.Length - wzorzec.Length; i++)
+        {
+            if (plik.AsSpan(i, wzorzec.Length).SequenceEqual(wzorzec))
+                yield return i;
+        }
+    }
+
     [Fact] // I10
     public void AuditLog_NigdyNieRejestrujeFaktuOddaniaGlosu()
     {

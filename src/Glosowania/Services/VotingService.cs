@@ -12,13 +12,61 @@ public sealed record VotingSummary(string Id, string Title, string Type, string 
 // całego głosowania.
 public sealed class VotingService(Db db, AuditLog auditLog)
 {
+    // Tworzy draft i GENERUJE jego opcje z rolami (option.kind) — to jedyne miejsce,
+    // które wie, jak z typu głosowania powstaje karta:
+    //   Resolution   — zawsze Za / Przeciw / Wstrzymuję się; 'wpisy' są ignorowane,
+    //   PersonList   — 'wpisy' to osoby; dla każdej Za / Przeciw / Wstrzymuję się,
+    //   SeatElection — jak PersonList; maxSelections = liczba mandatów = limit "Za" na karcie,
+    //   Single/Multi — 'wpisy' to opcje wyboru; opcjonalnie dodatkowe "Wstrzymuję się".
+    // Konfiguracja jest sprawdzana TUTAJ, a nie dopiero przy liczeniu: błąd ma wyjść
+    // przy tworzeniu głosowania, a nie jako wyjątek na ekranie wyników po zjeździe.
     public string CreateDraft(
-        string title, string? description, VotingType type, int maxSelections, bool allowEmpty,
-        Threshold threshold, double? thresholdPercent, ThresholdBase thresholdBase, bool abstainCountsInBase,
-        IReadOnlyList<string> optionLabels)
+        string title, string? description, VotingType type, int maxSelections,
+        Threshold threshold, double? thresholdPercent, ThresholdBase thresholdBase,
+        IReadOnlyList<string> wpisy, bool zOpcjaWstrzymujeSie = false)
     {
-        if (optionLabels.Count < 2)
-            throw new ArgumentException("Głosowanie potrzebuje co najmniej dwóch opcji.");
+        if (string.IsNullOrWhiteSpace(title))
+            throw new ArgumentException("Podaj tytuł głosowania.");
+
+        var opcje = GenerujOpcje(type, wpisy, zOpcjaWstrzymujeSie);
+        var liczbaWyborow = opcje.Count(o => o.Kind == OptionKind.Choice);
+
+        maxSelections = type switch
+        {
+            VotingType.MultiChoice when maxSelections < 1 || maxSelections > liczbaWyborow =>
+                throw new ArgumentException($"Liczba wyborów na karcie musi być od 1 do {liczbaWyborow} (liczby opcji)."),
+            VotingType.MultiChoice => maxSelections,
+            VotingType.PersonList => wpisy.Count, // tyle zaznaczeń ma kompletna karta (informacyjnie)
+            VotingType.SeatElection when maxSelections < 1 =>
+                throw new ArgumentException("Podaj liczbę mandatów (co najmniej 1)."),
+            VotingType.SeatElection => maxSelections,
+            _ => 1
+        };
+
+        // Wybory do organu: Ordynacja FANS — "wybierani zwykłą większością głosów".
+        // Zwykła większość jest filtrem przed rankingiem (VoteCounter.Ranking), więc próg
+        // z formularza jest nadpisywany — nie da się go tu pomyłkowo zmienić.
+        if (type == VotingType.SeatElection)
+            (threshold, thresholdPercent, thresholdBase) = (Threshold.Simple, null, ThresholdBase.ValidVotes);
+
+        if (threshold == Threshold.Custom)
+        {
+            if (thresholdPercent is not { } procent)
+                throw new ArgumentException("Dla progu „własny procent” podaj procent.");
+            // Większość kwalifikowana to z definicji statutu "wyższa niż bezwzględna" (> 50%).
+            // 100% jest nieosiągalne przy ścisłej nierówności (VoteCounter.Przeszlo).
+            if (procent is <= 50 or >= 100)
+                throw new ArgumentException("Własny procent musi być większy niż 50 i mniejszy niż 100.");
+        }
+        else
+        {
+            thresholdPercent = null;
+        }
+
+        if (threshold == Threshold.Simple && thresholdBase != ThresholdBase.ValidVotes)
+            throw new ArgumentException(
+                "Zwykła większość porównuje głosy „za” z „przeciw” — liczy się zawsze od głosów ważnych. " +
+                "Dla podstawy „liczba uprawnionych” lub „wszystkie oddane” wybierz większość bezwzględną lub kwalifikowaną.");
 
         var votingId = IdGenerator.NewVotingId();
 
@@ -27,12 +75,10 @@ public sealed class VotingService(Db db, AuditLog auditLog)
 
         connection.Execute(
             """
-            INSERT INTO voting (id, title, description, type, max_selections, allow_empty,
-                                 threshold, threshold_percent, threshold_base, abstain_counts_in_base,
-                                 status, eligible_count)
-            VALUES (@votingId, @title, @description, @type, @maxSelections, @allowEmpty,
-                    @threshold, @thresholdPercent, @thresholdBase, @abstainCountsInBase,
-                    'draft', NULL)
+            INSERT INTO voting (id, title, description, type, max_selections,
+                                 threshold, threshold_percent, threshold_base, status, eligible_count)
+            VALUES (@votingId, @title, @description, @type, @maxSelections,
+                    @threshold, @thresholdPercent, @thresholdBase, 'draft', NULL)
             """,
             new
             {
@@ -41,25 +87,53 @@ public sealed class VotingService(Db db, AuditLog auditLog)
                 description,
                 type = type.ToDb(),
                 maxSelections,
-                allowEmpty,
                 threshold = threshold.ToDb(),
                 thresholdPercent,
-                thresholdBase = thresholdBase.ToDb(),
-                abstainCountsInBase
+                thresholdBase = thresholdBase.ToDb()
             }, transaction);
 
         var sortOrder = 0;
-        foreach (var label in optionLabels)
+        foreach (var (label, kind) in opcje)
         {
             connection.Execute(
-                "INSERT INTO option (id, voting_id, label, sort_order) VALUES (@id, @votingId, @label, @sortOrder)",
-                new { id = IdGenerator.NewOptionId(), votingId, label, sortOrder }, transaction);
+                "INSERT INTO option (id, voting_id, label, sort_order, kind) VALUES (@id, @votingId, @label, @sortOrder, @kind)",
+                new { id = IdGenerator.NewOptionId(), votingId, label, sortOrder, kind = kind.ToDb() }, transaction);
             sortOrder++;
         }
 
         transaction.Commit();
         auditLog.Zapisz("voting_created", new { votingId, title });
         return votingId;
+    }
+
+    private static List<(string Label, OptionKind Kind)> GenerujOpcje(
+        VotingType type, IReadOnlyList<string> wpisy, bool zOpcjaWstrzymujeSie)
+    {
+        var czyste = wpisy.Select(w => w.Trim()).Where(w => w.Length > 0).ToList();
+        var trojka = PersonListOptions.Captions.Zip(PersonListOptions.Kinds);
+
+        switch (type)
+        {
+            case VotingType.Resolution:
+                return trojka.Select(p => (p.First, p.Second)).ToList();
+
+            case VotingType.PersonList:
+            case VotingType.SeatElection:
+                if (czyste.Count < 1)
+                    throw new ArgumentException("Podaj co najmniej jedną osobę (po jednej na linię).");
+                return czyste
+                    .SelectMany(osoba => Enumerable.Range(0, PersonListOptions.Captions.Length)
+                        .Select(i => (PersonListOptions.BudujEtykiete(osoba, i), PersonListOptions.Kinds[i])))
+                    .ToList();
+
+            default:
+                if (czyste.Count < 2)
+                    throw new ArgumentException("Podaj co najmniej dwie opcje (po jednej na linię).");
+                var opcje = czyste.Select(w => (w, OptionKind.Choice)).ToList();
+                if (zOpcjaWstrzymujeSie)
+                    opcje.Add((PersonListOptions.Captions[2], OptionKind.Abstain));
+                return opcje;
+        }
     }
 
     public List<VotingSummary> ListAll()
@@ -76,9 +150,9 @@ public sealed class VotingService(Db db, AuditLog auditLog)
         var wiersz = connection.QuerySingleOrDefault<VotingRow>(
             """
             SELECT id AS Id, title AS Title, description AS Description, type AS Type,
-                   max_selections AS MaxSelections, allow_empty AS AllowEmpty,
+                   max_selections AS MaxSelections,
                    threshold AS Threshold, threshold_percent AS ThresholdPercent,
-                   threshold_base AS ThresholdBase, abstain_counts_in_base AS AbstainCountsInBase,
+                   threshold_base AS ThresholdBase,
                    status AS Status, eligible_count AS EligibleCount
             FROM voting WHERE id = @votingId
             """, new { votingId });
@@ -87,7 +161,7 @@ public sealed class VotingService(Db db, AuditLog auditLog)
 
         var opcje = connection.Query<OptionRow>(
             """
-            SELECT id AS Id, voting_id AS VotingId, label AS Label, sort_order AS SortOrder
+            SELECT id AS Id, voting_id AS VotingId, label AS Label, sort_order AS SortOrder, kind AS Kind
             FROM option WHERE voting_id = @votingId ORDER BY sort_order
             """, new { votingId }).Select(o => o.ToDomain()).ToList();
 
@@ -95,29 +169,45 @@ public sealed class VotingService(Db db, AuditLog auditLog)
     }
 
     // Zdjęcie liczby uprawnionych robimy DOKŁADNIE w momencie otwarcia (eligible_count na
-    // voting to snapshot, sekcja 6 DDL) — kolejne aktywacje tokenów rezerwowych (Etap 5)
-    // celowo nie zmieniają tego już otwartego/zamkniętego głosowania.
+    // voting to snapshot, sekcja 6 DDL) — kolejne aktywacje/anulowania tokenów celowo nie
+    // zmieniają już otwartego/zamkniętego głosowania. Jedno polecenie UPDATE, żeby liczba
+    // i zmiana statusu były atomowe (nikt nie anuluje tokenu "pomiędzy").
     public void Open(string votingId)
     {
         using var connection = db.OpenConnection();
-        var eligibleCount = connection.QuerySingle<int>(
-            "SELECT COUNT(*) FROM token WHERE status IN ('issued', 'active')");
         var wiersze = connection.Execute(
-            "UPDATE voting SET status = 'open', eligible_count = @eligibleCount WHERE id = @votingId AND status = 'draft'",
-            new { eligibleCount, votingId });
+            """
+            UPDATE voting
+            SET status = 'open',
+                eligible_count = (SELECT COUNT(*) FROM token WHERE status IN ('issued', 'active'))
+            WHERE id = @votingId AND status = 'draft'
+            """, new { votingId });
 
         if (wiersze > 0)
+        {
+            var eligibleCount = connection.QuerySingle<int>(
+                "SELECT eligible_count FROM voting WHERE id = @votingId", new { votingId });
             auditLog.Zapisz("opened", new { votingId, eligibleCount });
+        }
     }
 
     public void Close(string votingId)
     {
-        using var connection = db.OpenConnection();
-        var wiersze = connection.Execute(
-            "UPDATE voting SET status = 'closed' WHERE id = @votingId AND status = 'open'", new { votingId });
+        int wiersze;
+        using (var connection = db.OpenConnection())
+        {
+            wiersze = connection.Execute(
+                "UPDATE voting SET status = 'closed' WHERE id = @votingId AND status = 'open'", new { votingId });
+        }
 
         if (wiersze > 0)
+        {
             auditLog.Zapisz("closed", new { votingId });
+            // Przepisanie pliku bazy usuwa fizyczną kolejność wstawiania kart i wpisów
+            // token_usage (I11) — patrz Db.PrzebudujPlik. Porażka nie cofa zamknięcia;
+            // BackupService ponawia przebudowę co cykl.
+            db.PrzebudujPlik();
+        }
     }
 
     // 'closed' -> 'published' to osobny, celowy krok administratora (nie automatyczny
@@ -141,10 +231,24 @@ public sealed class VotingService(Db db, AuditLog auditLog)
         var dane = Get(sourceVotingId) ?? throw new InvalidOperationException("Nie znaleziono głosowania.");
         var (voting, options) = dane;
 
+        // Odwrotność GenerujOpcje: z opcji z rolami z powrotem do tego, co wpisał admin.
+        var wpisy = voting.Type switch
+        {
+            VotingType.PersonList or VotingType.SeatElection => options.Where(o => o.Kind == OptionKind.For)
+                .Select(o => PersonListOptions.NazwaKandydata(o.Label)).ToList(),
+            _ => options.Where(o => o.Kind == OptionKind.Choice).Select(o => o.Label).ToList()
+        };
+
         return CreateDraft(
-            voting.Title + " (II tura)", voting.Description, voting.Type, voting.MaxSelections, voting.AllowEmpty,
-            voting.Threshold, voting.ThresholdPercent, voting.ThresholdBase, voting.AbstainCountsInBase,
-            options.Select(o => o.Label).ToList());
+            voting.Title + " (II tura)", voting.Description, voting.Type, voting.MaxSelections,
+            voting.Threshold, voting.ThresholdPercent, voting.ThresholdBase,
+            wpisy, zOpcjaWstrzymujeSie: options.Any(o => o.Kind == OptionKind.Abstain));
+    }
+
+    public bool CzyTrwaJakiesGlosowanie()
+    {
+        using var connection = db.OpenConnection();
+        return connection.QuerySingle<long>("SELECT COUNT(*) FROM voting WHERE status = 'open'") > 0;
     }
 
     public List<VotingSummary> ListOpenForToken(string tokenId)
@@ -165,21 +269,20 @@ public sealed class VotingService(Db db, AuditLog auditLog)
     // Wszystkie kolumny INTEGER jako long (nie int/bool): SQLite/Microsoft.Data.Sqlite
     // zawsze zwraca INTEGER jako Int64, a Dapper przy materializacji wielokolumnowej przez
     // konstruktor rekordu (nie przez settery) wymaga DOKŁADNEGO dopasowania typu — bez
-    // niejawnego zawężania Int64->Int32 ani konwersji Int64->bool. Zawężamy/konwertujemy
-    // dopiero w ToDomain().
+    // niejawnego zawężania Int64->Int32. Zawężamy dopiero w ToDomain().
     private sealed record VotingRow(
-        string Id, string Title, string? Description, string Type, long MaxSelections, long AllowEmpty,
-        string Threshold, double? ThresholdPercent, string ThresholdBase, long AbstainCountsInBase,
+        string Id, string Title, string? Description, string Type, long MaxSelections,
+        string Threshold, double? ThresholdPercent, string ThresholdBase,
         string Status, long? EligibleCount)
     {
         public Voting ToDomain() => new(
-            Id, Title, Description, EnumMapping.ParseVotingType(Type), (int)MaxSelections, AllowEmpty != 0,
+            Id, Title, Description, EnumMapping.ParseVotingType(Type), (int)MaxSelections,
             EnumMapping.ParseThreshold(Threshold), ThresholdPercent, EnumMapping.ParseThresholdBase(ThresholdBase),
-            AbstainCountsInBase != 0, Status, (int?)EligibleCount);
+            Status, (int?)EligibleCount);
     }
 
-    private sealed record OptionRow(string Id, string VotingId, string Label, long SortOrder)
+    private sealed record OptionRow(string Id, string VotingId, string Label, long SortOrder, string Kind)
     {
-        public Option ToDomain() => new(Id, VotingId, Label, (int)SortOrder);
+        public Option ToDomain() => new(Id, VotingId, Label, (int)SortOrder, EnumMapping.ParseOptionKind(Kind));
     }
 }

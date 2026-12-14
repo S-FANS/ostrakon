@@ -107,13 +107,12 @@
 
 @{
     var w = Model.Wyniki;
-    var niewazne = w.TotalBallotsCast - w.NonEmptyBallotsCast;
     string Albo(string? wartosc) => string.IsNullOrWhiteSpace(wartosc) ? "……" : wartosc;
 }
 
 <div class="nie-drukuj">
     <h1>Protokół wyborczy — @w.Voting.Title</h1>
-    <p>Jeden protokół dotyczy jednego głosowania. Uzupełnij formularz i kliknij „Utwórz protokół”, a potem „Drukuj”. Liczby głosów system wpisuje sam.</p>
+    <p>Jeden protokół dotyczy jednego głosowania. Uzupełnij formularz i kliknij „Utwórz protokół”, a potem „Drukuj” — albo pobierz plik Worda, żeby dalej go edytować. Liczby głosów system wpisuje sam.</p>
     <p>Miejscowość i skład komisji są wstawiane z <a asp-page="/Admin/Settings">ustawień zjazdu</a> — zmiana tutaj dotyczy tylko tego protokołu.</p>
 
     <form method="get" class="formularz-protokolu" id="formularz-protokolu">
@@ -173,6 +172,8 @@
         </fieldset>
 
         <button type="submit">Utwórz protokół</button>
+        @* Ten sam formularz, inny handler — plik .docx z tymi samymi danymi, do edycji w Wordzie. *@
+        <button type="submit" class="drugorzedny" name="handler" value="Docx">Pobierz do edycji w Wordzie (.docx)</button>
     </form>
 
     <button type="button" class="drugorzedny" onclick="window.print()">Drukuj</button>
@@ -223,8 +224,8 @@
                 <li>Liczba Delegatów uprawnionych do głosowania: <span class="pole liczba">@w.Voting.EligibleCount</span></li>
                 <li>Liczba unikalnych dostępów do systemu: <span class="pole liczba">@Model.WydaneKarty</span></li>
                 <li>Liczba głosów oddanych i zarejestrowanych w systemie: <span class="pole liczba">@w.TotalBallotsCast</span></li>
-                <li>Liczba głosów WAŻNYCH: <span class="pole liczba">@w.NonEmptyBallotsCast</span></li>
-                <li>Liczba głosów NIEWAŻNYCH: <span class="pole liczba">@niewazne</span></li>
+                <li>Liczba głosów WAŻNYCH: <span class="pole liczba">@w.ValidBallotsCast</span></li>
+                <li>Liczba głosów NIEWAŻNYCH: <span class="pole liczba">@w.InvalidBallotsCast</span></li>
             </ol>
         </li>
         <li class="nowa-strona">

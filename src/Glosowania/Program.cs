@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Authentication;
 using Dapper;
 using Glosowania.Data;
@@ -7,12 +8,25 @@ using Microsoft.AspNetCore.DataProtection;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Lokalne nadpisania konfiguracji (np. nazwa i hasło WiFi drukowane na kartkach).
+// Plik jest w .gitignore — repozytorium jest publiczne, sekrety sali nie trafiają do gita.
+builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: false);
+
 // TLS 1.3 wymuszony (sekcja 10) — dotyczy KAŻDEGO endpointu HTTPS, jaki powstanie.
-// Realny certyfikat (PFX) i nasłuch na 443 to dopiero Etap 7 wdrożenia; to ustawienie
-// samo w sobie nie wymaga certyfikatu i nie wpływa na dev (HTTP na localhost).
-builder.WebHost.ConfigureKestrel(kestrel =>
+// Kestrel słucha bezpośrednio na 80 (przekierowanie + captive portal) i 443 z
+// certyfikatem PFX (Etap 7) — bez nginx/reverse proxy (sekcja 4). Dotyczy też
+// Development: porty z launchSettings są ignorowane, dev działa tak samo jak sala.
+// Brak pliku PFX = aplikacja nie startuje; to celowe (lepiej głośny błąd niż samo HTTP).
+// Hasło certyfikatu WYŁĄCZNIE ze zmiennej środowiskowej Certyfikat__Haslo, nigdy w pliku.
+builder.WebHost.ConfigureKestrel((context, kestrel) =>
 {
     kestrel.ConfigureHttpsDefaults(https => https.SslProtocols = SslProtocols.Tls13);
+
+    var sciezkaPfx = context.Configuration["Certyfikat:Sciezka"] ?? @"C:\certs\glosowanie.fans.org.pl.pfx";
+    var hasloPfx = context.Configuration["Certyfikat:Haslo"];
+
+    kestrel.ListenAnyIP(80);
+    kestrel.ListenAnyIP(443, l => l.UseHttps(sciezkaPfx, hasloPfx));
 });
 
 builder.Services.AddRazorPages(options =>
@@ -74,6 +88,7 @@ builder.Services.AddSingleton<VotingService>();
 builder.Services.AddSingleton<BallotService>();
 builder.Services.AddSingleton<ResultsService>();
 builder.Services.AddSingleton<SettingsService>();
+builder.Services.AddSingleton<JednorazoweFormularze>();
 builder.Services.AddHostedService<BackupService>();
 
 // Klucze Data Protection MUSZĄ przetrwać restart serwera. Domyślnie ASP.NET Core
@@ -144,6 +159,29 @@ app.Use(async (context, next) =>
 
 app.UseHttpsRedirection();
 
+// Panel administratora i wydruki (surowe tokeny!) tylko z samego serwera. Operator
+// pracuje na ekranie laptopa (sekcja 12), więc z WiFi nie ma po co tam wchodzić — a bez
+// tej blokady każdy telefon w sali mógłby: (1) ustawić hasło administratora, jeśli
+// serwer wystartował bez niego, (2) dziesięcioma złymi hasłami zablokować logowanie
+// operatora (limit prób jest wspólny dla panelu), (3) zgadywać hasło.
+// "Ten komputer" = adres pętli zwrotnej ALBO adres źródłowy równy adresowi serwera
+// (przeglądarka na laptopie wchodząca na domenę certyfikatu łączy się z własnym adresem
+// w sieci WiFi). Podrobienie takiego adresu z innego urządzenia nie zestawi połączenia
+// TCP — odpowiedzi serwera nie wyszłyby z laptopa. Wyłączenie (np. drugi komputer
+// komisji): "Admin:TylkoZTegoKomputera": false w appsettings.
+var adminTylkoLokalnie = app.Configuration.GetValue("Admin:TylkoZTegoKomputera", true);
+app.Use(async (context, next) =>
+{
+    var sciezka = context.Request.Path;
+    var chroniona = sciezka.StartsWithSegments("/Admin") || sciezka.StartsWithSegments("/Print");
+    if (adminTylkoLokalnie && chroniona && !ZTegoKomputera(context.Connection))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+    await next(context);
+});
+
 app.UseRouting();
 
 app.UseAuthentication();
@@ -195,6 +233,17 @@ using (var scope = app.Services.CreateScope())
 }
 
 app.Run();
+
+static bool ZTegoKomputera(ConnectionInfo polaczenie)
+{
+    static IPAddress? Normalizuj(IPAddress? adres) =>
+        adres is not null && adres.IsIPv4MappedToIPv6 ? adres.MapToIPv4() : adres;
+
+    var zdalny = Normalizuj(polaczenie.RemoteIpAddress);
+    if (zdalny is null)
+        return false;
+    return IPAddress.IsLoopback(zdalny) || zdalny.Equals(Normalizuj(polaczenie.LocalIpAddress));
+}
 
 // Umożliwia testom integracyjnym (WebApplicationFactory) odwołanie się do tej klasy.
 public partial class Program;

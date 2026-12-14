@@ -11,6 +11,7 @@ public static class EnumMapping
         VotingType.MultiChoice => "multi_choice",
         VotingType.Resolution => "resolution",
         VotingType.PersonList => "person_list",
+        VotingType.SeatElection => "seat_election",
         _ => throw new ArgumentOutOfRangeException(nameof(type))
     };
 
@@ -20,6 +21,7 @@ public static class EnumMapping
         "multi_choice" => VotingType.MultiChoice,
         "resolution" => VotingType.Resolution,
         "person_list" => VotingType.PersonList,
+        "seat_election" => VotingType.SeatElection,
         _ => throw new ArgumentOutOfRangeException(nameof(value), value, "Nieznany voting.type")
     };
 
@@ -55,5 +57,23 @@ public static class EnumMapping
         "all_cast" => ThresholdBase.AllCast,
         "eligible" => ThresholdBase.Eligible,
         _ => throw new ArgumentOutOfRangeException(nameof(value), value, "Nieznany voting.threshold_base")
+    };
+
+    public static string ToDb(this OptionKind kind) => kind switch
+    {
+        OptionKind.Choice => "choice",
+        OptionKind.For => "for",
+        OptionKind.Against => "against",
+        OptionKind.Abstain => "abstain",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
+    };
+
+    public static OptionKind ParseOptionKind(string value) => value switch
+    {
+        "choice" => OptionKind.Choice,
+        "for" => OptionKind.For,
+        "against" => OptionKind.Against,
+        "abstain" => OptionKind.Abstain,
+        _ => throw new ArgumentOutOfRangeException(nameof(value), value, "Nieznany option.kind")
     };
 }

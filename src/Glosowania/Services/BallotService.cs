@@ -10,6 +10,7 @@ public enum CastVoteResult
     Sukces,
     JuzZaglosowano,
     GlosowanieNieaktywne,
+    TokenNieaktywny,
     NieprawidlowyWybor
 }
 
@@ -27,85 +28,93 @@ public sealed class BallotService(Db db)
         using var connection = db.OpenConnection();
 
         var glosowanie = connection.QuerySingleOrDefault<GlosowanieDoOddania>(
-            """
-            SELECT status AS Status, type AS Type, max_selections AS MaxSelections, allow_empty AS AllowEmpty
-            FROM voting WHERE id = @votingId
-            """, new { votingId });
-
-        if (glosowanie is null || glosowanie.Status != "open")
+            "SELECT type AS Type, max_selections AS MaxSelections FROM voting WHERE id = @votingId",
+            new { votingId });
+        if (glosowanie is null)
             return new CastVoteOutcome(CastVoteResult.GlosowanieNieaktywne, null);
+
+        var opcje = connection.Query<(string Id, string Kind)>(
+                "SELECT id, kind FROM option WHERE voting_id = @votingId ORDER BY sort_order", new { votingId })
+            .Select((o, i) => new Option(o.Id, votingId, "", i, EnumMapping.ParseOptionKind(o.Kind)))
+            .ToList();
 
         var wybrane = optionIds.Distinct().ToList();
 
-        // Lista opcji z formularza NIGDY nie jest ufana samodzielnie — muszą realnie
-        // należeć do tego głosowania, inaczej ktoś mógłby wstrzyknąć option_id z innego voting_id.
-        var opcjeGlosowania = connection.Query<string>(
-            "SELECT id FROM option WHERE voting_id = @votingId ORDER BY sort_order", new { votingId }).ToList();
-        var poprawneOpcje = opcjeGlosowania.ToHashSet();
-        if (wybrane.Any(o => !poprawneOpcje.Contains(o)))
+        // Pusta karta = głos NIEWAŻNY, ale przyjęty (wrzucony do urny): powstaje ballot bez
+        // żadnego ballot_choice, liczony w "oddanych", nie w "ważnych" (ResultsService).
+        var ocena = KartaGlosowania.Ocen(
+            EnumMapping.ParseVotingType(glosowanie.Type), (int)glosowanie.MaxSelections, opcje, wybrane);
+        if (ocena == OcenaKarty.Odrzucona)
             return new CastVoteOutcome(CastVoteResult.NieprawidlowyWybor, null);
 
-        if (glosowanie.Type == "person_list")
-        {
-            // Każda osoba z listy to TRZY kolejne wiersze w 'option' (Za/Przeciw/Wstrzymuję
-            // się — patrz PersonListOptions), w tej właśnie kolejności wygenerowane przez
-            // VotingService. Grupowanie po trójkach jest tu bezpieczne dokładnie dlatego —
-            // nie jest to założenie "z powietrza". Karta musi mieć dokładnie jedno zaznaczenie
-            // na osobę: bez tego wymogu "pominięcie" kandydata byłoby trzecim, ukrytym
-            // sposobem na wstrzymanie się, obok jawnej opcji "Wstrzymuję się" — dwa różne
-            // zapisy tego samego w bazie utrudniałyby audyt i protokół.
-            var grupy = opcjeGlosowania.Chunk(3);
-            if (grupy.Any(grupa => grupa.Count(o => wybrane.Contains(o)) != 1))
-                return new CastVoteOutcome(CastVoteResult.NieprawidlowyWybor, null);
-        }
-        else
-        {
-            if (wybrane.Count == 0 && !glosowanie.JestPustyDozwolony)
-                return new CastVoteOutcome(CastVoteResult.NieprawidlowyWybor, null);
-            if (wybrane.Count > glosowanie.MaxSelectionsInt)
-                return new CastVoteOutcome(CastVoteResult.NieprawidlowyWybor, null);
-        }
-
+        // BeginTransaction() w Microsoft.Data.Sqlite = BEGIN IMMEDIATE: blokada zapisu od
+        // początku, więc zamknięcie głosowania (UPDATE voting) i ten głos są ściśle
+        // uszeregowane — głos nie może "wpaść" po zamknięciu.
         using var transaction = connection.BeginTransaction();
+
+        // (a) Status głosowania i tokenu sprawdzamy W TYM SAMYM poleceniu, które zajmuje
+        // token_usage — nie osobnym SELECT-em przed transakcją (inaczej głos oddany tuż po
+        // "Zamknij" albo tokenem właśnie anulowanym prześlizgnąłby się przez sprawdzenie).
+        int wstawiono;
         try
         {
-            connection.Execute(
-                "INSERT INTO token_usage (voting_id, token_id) VALUES (@votingId, @tokenId)",
+            wstawiono = connection.Execute(
+                """
+                INSERT INTO token_usage (voting_id, token_id)
+                SELECT @votingId, @tokenId
+                WHERE EXISTS (SELECT 1 FROM voting WHERE id = @votingId AND status = 'open')
+                  AND EXISTS (SELECT 1 FROM token WHERE id = @tokenId AND status IN ('issued', 'active'))
+                """,
                 new { votingId, tokenId }, transaction);
-
-            var ballotId = IdGenerator.NewBallotId();
-            connection.Execute(
-                "INSERT INTO ballot (id, voting_id) VALUES (@ballotId, @votingId)",
-                new { ballotId, votingId }, transaction);
-
-            foreach (var optionId in wybrane)
-            {
-                connection.Execute(
-                    "INSERT INTO ballot_choice (ballot_id, option_id) VALUES (@ballotId, @optionId)",
-                    new { ballotId, optionId }, transaction);
-            }
-
-            var kod = IdGenerator.NewConfirmationCode();
-            connection.Execute(
-                "INSERT INTO confirmation_code (voting_id, code) VALUES (@votingId, @kod)",
-                new { votingId, kod }, transaction);
-
-            transaction.Commit();
-            return new CastVoteOutcome(CastVoteResult.Sukces, kod);
         }
         catch (SqliteException ex) when (ex.SqliteErrorCode == 19) // SQLITE_CONSTRAINT — dubel w token_usage
         {
             transaction.Rollback();
             return new CastVoteOutcome(CastVoteResult.JuzZaglosowano, null);
         }
+
+        if (wstawiono == 0)
+        {
+            var otwarte = connection.QuerySingle<long>(
+                "SELECT COUNT(*) FROM voting WHERE id = @votingId AND status = 'open'", new { votingId }, transaction) > 0;
+            transaction.Rollback();
+            return new CastVoteOutcome(otwarte ? CastVoteResult.TokenNieaktywny : CastVoteResult.GlosowanieNieaktywne, null);
+        }
+
+        // (b) Karta: losowy UUID, BEZ żadnego odniesienia do tokenu (I3, I4).
+        var ballotId = IdGenerator.NewBallotId();
+        connection.Execute(
+            "INSERT INTO ballot (id, voting_id) VALUES (@ballotId, @votingId)",
+            new { ballotId, votingId }, transaction);
+
+        // (c) Zaznaczenia — przy pustej karcie pętla nie wstawia nic.
+        foreach (var optionId in wybrane)
+        {
+            connection.Execute(
+                "INSERT INTO ballot_choice (ballot_id, option_id) VALUES (@ballotId, @optionId)",
+                new { ballotId, optionId }, transaction);
+        }
+
+        // (d) Kod potwierdzenia — unikalny w obrębie głosowania (klucz główny); przy
+        // kolizji losujemy ponownie, zamiast pozwolić, by błąd klucza wyglądał jak dubel.
+        string kod;
+        do
+        {
+            kod = IdGenerator.NewConfirmationCode();
+        } while (connection.QuerySingle<long>(
+            "SELECT COUNT(*) FROM confirmation_code WHERE voting_id = @votingId AND code = @kod",
+            new { votingId, kod }, transaction) > 0);
+
+        connection.Execute(
+            "INSERT INTO confirmation_code (voting_id, code) VALUES (@votingId, @kod)",
+            new { votingId, kod }, transaction);
+
+        transaction.Commit();
+        return new CastVoteOutcome(CastVoteResult.Sukces, kod);
     }
 
-    // MaxSelections/AllowEmpty jako long, nie int/bool: SQLite/Microsoft.Data.Sqlite zawsze
-    // zwraca INTEGER jako Int64, a Dapper przy materializacji wielokolumnowej przez
-    // konstruktor rekordu wymaga DOKŁADNEGO dopasowania typu (patrz identyczny komentarz w VotingService).
-    private sealed record GlosowanieDoOddania(string Status, string Type, long MaxSelections, long AllowEmpty)
-    {
-        public int MaxSelectionsInt => (int)MaxSelections;
-        public bool JestPustyDozwolony => AllowEmpty != 0;
-    }
+    // MaxSelections jako long, nie int: SQLite/Microsoft.Data.Sqlite zawsze zwraca INTEGER
+    // jako Int64, a Dapper przy materializacji wielokolumnowej przez konstruktor rekordu
+    // wymaga DOKŁADNEGO dopasowania typu (patrz identyczny komentarz w VotingService).
+    private sealed record GlosowanieDoOddania(string Type, long MaxSelections);
 }

@@ -15,16 +15,42 @@ else
     <h1>@Model.Wyniki.Voting.Title</h1>
     <p>Status: <em>@Model.Wyniki.Voting.Status</em> —
        kart oddanych: @Model.Wyniki.TotalBallotsCast,
-       niepustych: @Model.Wyniki.NonEmptyBallotsCast,
-       podstawa progu: @Model.Wyniki.Wynik.Base,
-       wymagany ułamek: @Model.Wyniki.Wynik.RequiredFraction.ToString("P1")</p>
+       ważnych: @Model.Wyniki.ValidBallotsCast,
+       nieważnych (pustych): @Model.Wyniki.InvalidBallotsCast,
+       @(Model.Wyniki.Wynik.Seats is { } mandaty
+           ? $"mandatów: {mandaty} — spośród osób ze zwykłą większością wygrywają te z największą liczbą głosów „za”"
+           : $"wymagana większość: ponad {Model.Wyniki.Wynik.RequiredFraction:P1} podstawy")</p>
+
+    @if (Model.Wyniki.Wynik.Seats is { } wszystkieMandaty)
+    {
+        var obsadzone = Model.Wyniki.Wynik.Options.Count(o => o.Passed);
+        var wRemisie = Model.Wyniki.Wynik.Options.Count(o => o.Tie);
+        if (wRemisie > 0)
+        {
+            <div class="komunikat uwaga">
+                Remis: @wRemisie osoby z równą liczbą głosów „za” na @(wszystkieMandaty - obsadzone) wolne miejsce(a).
+                Wg Ordynacji rozstrzyga dodatkowe głosowanie obejmujące wyłącznie te osoby.
+            </div>
+        }
+        else if (obsadzone < wszystkieMandaty)
+        {
+            <div class="komunikat uwaga">Obsadzono @obsadzone z @wszystkieMandaty mandatów (za mało kandydatów ze zwykłą większością).</div>
+        }
+    }
 
     @foreach (var opcja in Model.Wyniki.Options)
     {
         var wynik = Model.Wyniki.Wynik.Options.Single(o => o.OptionId == opcja.Id);
         <div class="wybor">
-            <strong>@opcja.Label</strong>: @wynik.Votes głosów —
-            @(wynik.Passed ? "PRZESZŁO" : "nie przeszło")
+            <strong>@opcja.Label</strong>: @wynik.Votes głosów
+            @if (wynik.Evaluated && Model.Wyniki.Wynik.Seats is not null)
+            {
+                @: — podstawa @wynik.Base — @(wynik.Passed ? "MANDAT" : wynik.Tie ? "REMIS — dodatkowe głosowanie" : wynik.Qualified ? "bez mandatu" : "bez większości")
+            }
+            else if (wynik.Evaluated)
+            {
+                @: — podstawa @wynik.Base — @(wynik.Passed ? "PRZESZŁO" : "nie przeszło")
+            }
         </div>
     }
 
@@ -63,16 +89,22 @@ else
     @* Sortowanie alfabetyczne jest bezpieczne: kod jest losowy, więc jego porządek
        leksykograficzny nie mówi nic o chwili oddania głosu (w przeciwieństwie do
        kolejności wstawiania wierszy, której nigdy nie pokazujemy — patrz I7). *@
+    @* Każdy kolor to osobna kolumna obok siebie — przy 25–40 kodach cała lista mieści
+       się na jednym ekranie rzutnika bez przewijania. *@
+    <div class="kody-kolumny">
     @foreach (var grupa in (Model.KodyPotwierdzen ?? [])
         .GroupBy(Glosowania.Domain.ConfirmationCodeColor.Dla)
         .OrderBy(g => g.Key.Indeks))
     {
-        <h3 class="@grupa.Key.KlasaCss">@grupa.Key.Nazwa (@grupa.Count())</h3>
-        <ul class="kody @grupa.Key.KlasaCss">
-            @foreach (var kod in grupa.OrderBy(k => k, StringComparer.Ordinal))
-            {
-                <li>@kod</li>
-            }
-        </ul>
+        <section>
+            <h3 class="@grupa.Key.KlasaCss">@grupa.Key.Nazwa (@grupa.Count())</h3>
+            <ul class="kody @grupa.Key.KlasaCss">
+                @foreach (var kod in grupa.OrderBy(k => k, StringComparer.Ordinal))
+                {
+                    <li>@kod</li>
+                }
+            </ul>
+        </section>
     }
+    </div>
 }

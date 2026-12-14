@@ -1,14 +1,16 @@
 namespace Glosowania.Domain;
 
-// Wspólne stałe dla typu VotingType.PersonList — jedno miejsce, które zna format
-// etykiety "Kandydat — Za" używany zarówno przy tworzeniu opcji (VotingService przez
-// Admin/Edit), jak i przy grupowaniu ich z powrotem na ekranie głosowania (Vote/Index).
-// Etykieta jest w pełni samoopisująca celowo: dzięki temu Admin/Results, Projector/Results
-// i Print/ElectionProtocol pokazują wyniki tego typu bez ŻADNEJ specjalnej logiki — to zwykłe
-// opcje z liczbą głosów, tak jak przy każdym innym typie głosowania.
+// Wspólne stałe dla typu VotingType.PersonList i uchwały — jedno miejsce, które zna
+// podpisy "Za / Przeciw / Wstrzymuję się" i format etykiety "Kandydat — Za" używany
+// zarówno przy tworzeniu opcji (VotingService), jak i przy grupowaniu ich z powrotem
+// na ekranie głosowania (Vote/Index). Etykieta jest w pełni samoopisująca celowo:
+// dzięki temu Admin/Results, Projector/Results i Print/ElectionProtocol pokazują wyniki
+// tego typu bez ŻADNEJ specjalnej logiki. Rolę opcji w liczeniu niesie option.kind
+// (Kinds), NIE etykieta.
 public static class PersonListOptions
 {
     public static readonly string[] Captions = ["Za", "Przeciw", "Wstrzymuję się"];
+    public static readonly OptionKind[] Kinds = [OptionKind.For, OptionKind.Against, OptionKind.Abstain];
 
     public static string BudujEtykiete(string kandydat, int indeksWyboru) =>
         $"{kandydat} — {Captions[indeksWyboru]}";

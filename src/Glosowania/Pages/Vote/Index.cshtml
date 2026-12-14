@@ -1,5 +1,6 @@
 @page
 @model Glosowania.Pages.Vote.IndexModel
+@using Glosowania.Domain
 @{
     ViewData["Title"] = "Głosowanie";
 }
@@ -26,46 +27,182 @@
 }
 else
 {
-    <h1>@Model.WybraneGlosowanie.Title</h1>
-    @if (Model.WybraneGlosowanie.Description is not null)
-    {
-        <p>@Model.WybraneGlosowanie.Description</p>
-    }
+    var glosowanie = Model.WybraneGlosowanie;
+    var listaOsob = glosowanie.Type.MaKarteOsob();
+    // Limit "Za" (= liczba mandatów) tylko w wyborach do organu (KartaGlosowania.Ocen); 0 = bez limitu.
+    var limitZa = glosowanie.Type == VotingType.SeatElection ? glosowanie.MaxSelections : 0;
 
-    <form method="post" asp-page="/Vote/Confirm">
-        <input type="hidden" name="VotingId" value="@Model.WybraneGlosowanie.Id" />
-        @if (Model.WybraneGlosowanie.Type == Glosowania.Domain.VotingType.PersonList)
-        {
-            for (var g = 0; g < Model.Kandydaci.Count; g++)
+    <form method="post" asp-page-handler="Glosuj" id="karta"
+          data-lista-osob="@(listaOsob ? "1" : "0")" data-grupy="@Model.Kandydaci.Count" data-max="@glosowanie.MaxSelections" data-limit-za="@limitZa">
+        <input type="hidden" name="VotingId" value="@glosowanie.Id" />
+
+        <div id="krok-wybor">
+            <h1>@glosowanie.Title</h1>
+            @if (glosowanie.Description is not null)
             {
-                var (kandydat, wybory) = Model.Kandydaci[g];
-                <fieldset class="kandydat">
-                    <legend>@kandydat</legend>
-                    @for (var i = 0; i < wybory.Count; i++)
-                    {
-                        <div class="wybor">
-                            <label>
-                                <input type="radio" name="Wybor[@g]" value="@wybory[i].Id" required />
-                                @Glosowania.Domain.PersonListOptions.Captions[i]
-                            </label>
-                        </div>
-                    }
-                </fieldset>
+                <p>@glosowanie.Description</p>
             }
-        }
-        else
-        {
-            var wieluWyborow = Model.WybraneGlosowanie.MaxSelections > 1;
-            foreach (var opcja in Model.Opcje)
+            <div class="komunikat blad" id="blad-karty" hidden></div>
+
+            @if (listaOsob)
             {
-                <div class="wybor">
-                    <label>
-                        <input type="@(wieluWyborow ? "checkbox" : "radio")" name="Wybor" value="@opcja.Id" />
-                        @opcja.Label
-                    </label>
-                </div>
+                if (limitZa > 0)
+                {
+                    <p>Liczba mandatów do obsadzenia: <strong>@limitZa</strong>.
+                       „Za” możesz zaznaczyć najwyżej przy <strong>@limitZa</strong> @(limitZa == 1 ? "osobie" : "osobach")
+                       (także przy żadnej). Przy pozostałych „Przeciw” albo „Wstrzymuję się” —
+                       to drugie jest zaznaczone na start.</p>
+                }
+                for (var g = 0; g < Model.Kandydaci.Count; g++)
+                {
+                    var (kandydat, wybory) = Model.Kandydaci[g];
+                    <fieldset class="kandydat">
+                        <legend>@kandydat</legend>
+                        @for (var i = 0; i < wybory.Count; i++)
+                        {
+                            <div class="wybor">
+                                <label>
+                                    @* Wybory do organu: "Wstrzymuję się" zaznaczone domyślnie (ustalone z operatorem). *@
+                                    <input type="radio" name="Wybor[@g]" value="@wybory[i].Id"
+                                           data-etykieta="@wybory[i].Label" data-rodzaj="@wybory[i].Kind.ToDb()"
+                                           checked="@(limitZa > 0 && wybory[i].Kind == OptionKind.Abstain)" />
+                                    @PersonListOptions.Captions[i]
+                                </label>
+                            </div>
+                        }
+                    </fieldset>
+                }
             }
-        }
-        <button type="submit">Dalej</button>
+            else
+            {
+                var wieluWyborow = glosowanie.MaxSelections > 1;
+                if (wieluWyborow)
+                {
+                    <p>Możesz zaznaczyć najwyżej <strong>@glosowanie.MaxSelections</strong>.</p>
+                }
+                foreach (var opcja in Model.Opcje)
+                {
+                    <div class="wybor">
+                        <label>
+                            <input type="@(wieluWyborow ? "checkbox" : "radio")" name="Wybor" value="@opcja.Id"
+                                   data-etykieta="@opcja.Label" data-rodzaj="@opcja.Kind.ToDb()" />
+                            @opcja.Label
+                        </label>
+                    </div>
+                }
+            }
+            <button type="button" id="dalej">Dalej</button>
+        </div>
+
+        <div id="krok-potwierdzenie" hidden>
+            <h1>Potwierdź swój wybór</h1>
+            <p>Głosowanie: <strong>@glosowanie.Title</strong></p>
+            <div id="podsumowanie"></div>
+            <p>Głosu nie da się cofnąć po potwierdzeniu.</p>
+            <button type="submit" id="potwierdzam">Potwierdzam</button>
+            <button type="button" class="drugorzedny" id="zmien">Zmień</button>
+        </div>
+
+        <input type="hidden" name="padding" id="padding" />
     </form>
+
+    <script>
+        // Potwierdzenie i walidacja karty po stronie przeglądarki — BEZ żądania do serwera
+        // (patrz komentarz w Index.cshtml.cs). Te same reguły sprawdza serwer
+        // (KartaGlosowania.Ocen); tu są tylko po to, żeby głosujący dostał jasny komunikat.
+        (function () {
+            var karta = document.getElementById("karta");
+            var krokWybor = document.getElementById("krok-wybor");
+            var krokPotwierdzenie = document.getElementById("krok-potwierdzenie");
+            var blad = document.getElementById("blad-karty");
+            var podsumowanie = document.getElementById("podsumowanie");
+            var potwierdzam = document.getElementById("potwierdzam");
+            var zmien = document.getElementById("zmien");
+            var listaOsob = karta.dataset.listaOsob === "1";
+            var liczbaOsob = parseInt(karta.dataset.grupy, 10);
+            var max = parseInt(karta.dataset.max, 10);
+            var limitZa = parseInt(karta.dataset.limitZa, 10);
+
+            function pokazBlad(tekst) {
+                blad.textContent = tekst;
+                blad.hidden = false;
+                window.scrollTo(0, 0);
+            }
+
+            function element(znacznik, tekst, klasa) {
+                var e = document.createElement(znacznik);
+                if (tekst) { e.textContent = tekst; } // textContent, nie innerHTML — etykiety wpisuje człowiek
+                if (klasa) { e.className = klasa; }
+                return e;
+            }
+
+            document.getElementById("dalej").addEventListener("click", function () {
+                var wybrane = Array.prototype.slice.call(karta.querySelectorAll("input[name^='Wybor']:checked"));
+                blad.hidden = true;
+
+                if (wybrane.length > 0) {
+                    if (listaOsob && wybrane.length !== liczbaOsob) {
+                        return pokazBlad("Zaznacz „Za”, „Przeciw” albo „Wstrzymuję się” przy każdej osobie. Jeśli nie zaznaczysz nic, głos będzie nieważny.");
+                    }
+                    var liczbaZa = wybrane.filter(function (w) { return w.dataset.rodzaj === "for"; }).length;
+                    if (limitZa > 0 && liczbaZa > limitZa) {
+                        return pokazBlad("Zaznaczono „Za” przy " + liczbaZa + " osobach — można najwyżej przy " + limitZa + ".");
+                    }
+                    if (!listaOsob && wybrane.length > max) {
+                        return pokazBlad("Zaznaczono za dużo opcji — można najwyżej " + max + ".");
+                    }
+                    if (wybrane.length > 1 && !listaOsob && wybrane.some(function (w) { return w.dataset.rodzaj === "abstain"; })) {
+                        return pokazBlad("„Wstrzymuję się” nie może być zaznaczone razem z inną opcją.");
+                    }
+                }
+
+                podsumowanie.textContent = "";
+                if (wybrane.length === 0) {
+                    podsumowanie.appendChild(element("p",
+                        "Nie zaznaczono żadnej opcji. Taki głos zostanie policzony jako NIEWAŻNY.", "komunikat uwaga"));
+                } else {
+                    podsumowanie.appendChild(element("p", "Twój wybór:"));
+                    var lista = element("ul");
+                    wybrane.forEach(function (w) {
+                        var li = element("li");
+                        li.appendChild(element("strong", w.dataset.etykieta));
+                        lista.appendChild(li);
+                    });
+                    podsumowanie.appendChild(lista);
+                }
+
+                krokWybor.hidden = true;
+                krokPotwierdzenie.hidden = false;
+                window.scrollTo(0, 0);
+            });
+
+            zmien.addEventListener("click", function () {
+                krokPotwierdzenie.hidden = true;
+                krokWybor.hidden = false;
+            });
+
+            // Obrona przed analizą ruchu (CLAUDE.md sekcja 10): to żądanie niesie treść głosu,
+            // więc (a) dopełniamy je do stałej długości (~2 kB), żeby rozmiar pakietu nie zdradzał
+            // wyboru ani liczby zaznaczeń, i (b) opóźniamy wysyłkę losowo o 0–3 s, żeby moment
+            // kliknięcia nie zdradzał momentu wysyłki. Serwer pole "padding" po prostu ignoruje.
+            var DOCELOWY_ROZMIAR_BAJTOW = 2048;
+            karta.addEventListener("submit", function (zdarzenie) {
+                zdarzenie.preventDefault();
+                // Wysłać można wyłącznie z ekranu potwierdzenia (np. Enter na ekranie wyboru nie głosuje).
+                if (krokPotwierdzenie.hidden || potwierdzam.disabled) {
+                    return;
+                }
+                potwierdzam.disabled = true;
+                zmien.disabled = true;
+
+                window.setTimeout(function () {
+                    var poleDopelnienia = document.getElementById("padding");
+                    poleDopelnienia.value = "";
+                    var rozmiarBazowy = new URLSearchParams(new FormData(karta)).toString().length;
+                    poleDopelnienia.value = "A".repeat(Math.max(0, DOCELOWY_ROZMIAR_BAJTOW - rozmiarBazowy));
+                    karta.submit(); // submit() nie wywołuje ponownie zdarzenia "submit"
+                }, Math.random() * 3000);
+            });
+        })();
+    </script>
 }

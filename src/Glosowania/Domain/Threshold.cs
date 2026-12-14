@@ -1,11 +1,19 @@
 namespace Glosowania.Domain;
 
-// Próg określa WYMAGANY UŁAMEK głosów (patrz VoteCounter.WymaganyUlamek).
-// Simple i Absolute dają dziś ten sam ułamek (0,5) — różnica między "zwykłą"
-// a "bezwzględną" większością w praktyce sprowadza się do tego, jaką ThresholdBase
-// admin wybierze obok (valid_votes dla zwykłej, eligible dla bezwzględnej), a te
-// dwa pola są w schemacie CELOWO niezależne. Nie łącz ich w jedno ani nie dodawaj
-// gałęzi Simple/Absolute w VoteCounter — to byłoby rozgałęzienie bez pokrycia w danych.
+// Progi wg definicji Ordynacji Wyborczej FANS (cytat, bo to od nich zależy wynik):
+//
+//   Simple    — "zwykła większość głosów: liczba głosów »za« jest większa od liczby głosów
+//               »przeciw«, bez uwzględnienia głosów wstrzymujących się"
+//               => za > 1/2 · (ważne − wstrzymujące)
+//   Absolute  — "bezwzględna większość głosów: liczba głosów »za« jest większa od sumy
+//               głosów »przeciw« oraz wstrzymujących się"
+//               => za > 1/2 · ważne
+//   TwoThirds,
+//   Custom    — "większość kwalifikowana: wyższa większość głosów niż bezwzględna"
+//               => za > p · ważne, p > 1/2 (dla 2/3 p = 2/3; Custom: własne p z przedziału (50%, 100%))
+//
+// Simple i Absolute mają ten sam UŁAMEK (1/2) — różnią się PODSTAWĄ (czy wstrzymujący
+// się są w niej liczeni). To jedno rozgałęzienie żyje w VoteCounter.ObliczPodstawe.
 public enum Threshold
 {
     Simple,
@@ -14,9 +22,14 @@ public enum Threshold
     Custom
 }
 
-// Populacja, do której odnosi się próg. AbstainCountsInBase (na Voting) ma znaczenie
-// WYŁĄCZNIE dla ValidVotes — AllCast i Eligible już z definicji obejmują wstrzymujących
-// (pustych kart), więc flaga jest tam bez efektu. Patrz VoteCounter.ObliczPodstawe.
+// Populacja, do której odnosi się próg bezwzględny/kwalifikowany:
+//   ValidVotes — głosy ważne (domyślnie; to jest "głosy" w definicjach statutu),
+//   AllCast    — wszystkie oddane karty, łącznie z nieważnymi (pustymi),
+//   Eligible   — liczba uprawnionych (snapshot przy otwarciu), np. "bezwzględna
+//                większość statutowego składu".
+// Zwykła większość z definicji porównuje "za" z "przeciw", więc jest liczona zawsze
+// od głosów ważnych bez wstrzymujących — VotingService nie pozwala połączyć jej
+// z inną podstawą, żeby formularz nie sugerował czegoś, czego silnik nie zrobi.
 public enum ThresholdBase
 {
     ValidVotes,

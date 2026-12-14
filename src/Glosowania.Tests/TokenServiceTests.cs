@@ -119,4 +119,73 @@ public sealed class TokenServiceTests : IDisposable
 
         Assert.False(_tokenService.VerifyPin(znaleziony, "1234"));
     }
+
+    [Fact]
+    public void AnulowanyTokenNieMozeSieZalogowac()
+    {
+        var token = Assert.Single(_tokenService.GenerateTokenPool(1));
+
+        Assert.Equal(TokenService.RevokeResult.Anulowano, _tokenService.Revoke(token.RawToken));
+        Assert.Equal(TokenService.RevokeResult.JuzAnulowany, _tokenService.Revoke(token.RawToken));
+
+        var wiersz = _tokenService.FindByRawToken(token.RawToken)!;
+        Assert.Equal("revoked", wiersz.Status);
+        Assert.False(wiersz.MozeSieLogowac);
+        Assert.False(_tokenService.CzyMozeGlosowac(token.Id));
+    }
+
+    [Fact]
+    public void AnulowanieNieistniejacegoTokenuNicNieRobi()
+    {
+        _tokenService.GenerateTokenPool(2);
+
+        Assert.Equal(TokenService.RevokeResult.NieZnaleziono, _tokenService.Revoke("XXXX-XXXX-XXXX"));
+        Assert.Equal(2, _tokenService.CountByStatus()["issued"]);
+    }
+
+    [Fact]
+    public void AnulowanieWszystkichObejmujeCalaPuleZRezerwowymi()
+    {
+        _tokenService.GenerateTokenPool(3);
+        _tokenService.GenerateTokenPool(2, "reserve");
+
+        var (wynik, liczba) = _tokenService.RevokeAll();
+
+        Assert.Equal(TokenService.RevokeAllResult.Anulowano, wynik);
+        Assert.Equal(5, liczba);
+        Assert.Equal(new Dictionary<string, int> { ["revoked"] = 5 }, _tokenService.CountByStatus());
+    }
+
+    [Fact]
+    public void AnulowanieWszystkichZablokowaneGdyTrwaGlosowanie()
+    {
+        _tokenService.GenerateTokenPool(3);
+        var votingService = new VotingService(_testDb.Db, _testDb.AuditLog);
+        var votingId = votingService.CreateDraft(
+            "Trwa", null, Glosowania.Domain.VotingType.Resolution, 1,
+            Glosowania.Domain.Threshold.Simple, null, Glosowania.Domain.ThresholdBase.ValidVotes, []);
+        votingService.Open(votingId);
+
+        var (wynik, liczba) = _tokenService.RevokeAll();
+
+        Assert.Equal(TokenService.RevokeAllResult.TrwaGlosowanie, wynik);
+        Assert.Equal(0, liczba);
+        Assert.Equal(3, _tokenService.CountByStatus()["issued"]);
+    }
+
+    [Fact]
+    public void AnulowanyTokenNieJestLiczonyDoUprawnionychPrzyOtwarciu()
+    {
+        var pula = _tokenService.GenerateTokenPool(5);
+        _tokenService.Revoke(pula[0].RawToken);
+        _tokenService.Revoke(pula[1].RawToken);
+        var votingService = new VotingService(_testDb.Db, _testDb.AuditLog);
+        var votingId = votingService.CreateDraft(
+            "Uprawnieni", null, Glosowania.Domain.VotingType.Resolution, 1,
+            Glosowania.Domain.Threshold.Simple, null, Glosowania.Domain.ThresholdBase.ValidVotes, []);
+
+        votingService.Open(votingId);
+
+        Assert.Equal(3, votingService.Get(votingId)!.Value.Voting.EligibleCount);
+    }
 }

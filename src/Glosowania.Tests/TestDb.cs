@@ -1,4 +1,6 @@
+using Dapper;
 using Glosowania.Data;
+using Glosowania.Domain;
 using Glosowania.Services;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
@@ -33,6 +35,18 @@ public sealed class TestDb : IDisposable
         MigrationRunner.Run(connection);
 
         AuditLog = new AuditLog(Db);
+    }
+
+    // Token uprawniony do głosowania, wstawiony bezpośrednio (bez HMAC/PIN-u) — CastVote
+    // sprawdza w transakcji, że token istnieje i nie jest anulowany.
+    public string NowyToken(string status = "active")
+    {
+        var id = IdGenerator.NewTokenId();
+        using var connection = Db.OpenConnection();
+        connection.Execute(
+            "INSERT INTO token (id, token_hash, pin_hash, status) VALUES (@id, @hash, NULL, @status)",
+            new { id, hash = Guid.NewGuid().ToString("N"), status });
+        return id;
     }
 
     public void Dispose()
